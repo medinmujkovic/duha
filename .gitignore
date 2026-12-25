@@ -41,3 +41,12 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Potpisni ključ i lozinke nikad ne idu u repozitorij
+android/key.properties
+*.jks
+*.keystore
+screenshots_test/shots/
+rules_test/node_modules/
+rules_test/*.log
+.firebase/

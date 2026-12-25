@@ -1,0 +1,65 @@
+import 'package:duha_app/app.dart';
+import 'package:duha_app/models/habit.dart';
+import 'package:duha_app/models/space.dart';
+import 'package:duha_app/models/task.dart';
+import 'package:duha_app/screens/home_shell.dart';
+import 'package:duha_app/services/app_data.dart';
+import 'package:duha_app/services/auth_service.dart';
+import 'package:duha_app/services/repository.dart';
+import 'package:duha_app/services/settings_controller.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Aplikacija nad lažnom bazom, bez Firebasea i prijave.
+class Harness {
+  Harness._(this.db, this.repo, this.settings);
+
+  final FakeFirebaseFirestore db;
+  final Repository repo;
+  final SettingsController settings;
+
+  static Future<Harness> create({String lang = 'bs', ThemeMode theme = ThemeMode.light}) async {
+    SharedPreferences.setMockInitialValues({'lang': lang, 'theme': theme.name});
+    final prefs = await SharedPreferences.getInstance();
+    final db = FakeFirebaseFirestore();
+    final repo = Repository(db);
+    await repo.ensureUser(uid: 'a', email: 'amra@duha.ba', name: 'Amra Hodžić', personalName: 'Moj prostor');
+    return Harness._(db, repo, SettingsController(prefs));
+  }
+
+  // U testovima s widgetima čita se preko get(), ne preko toka (.first),
+  // jer se lažna baza i lažni sat testa inače mogu zaglaviti.
+  Future<TaskItem> task(String sid, String id) async =>
+      TaskItem.fromDoc(sid, await db.collection('spaces').doc(sid).collection('tasks').doc(id).get());
+
+  Future<List<TaskItem>> openTasks(String sid) async {
+    final q = await db.collection('spaces').doc(sid).collection('tasks').where('completedAt', isNull: true).get();
+    return q.docs.map((d) => TaskItem.fromDoc(sid, d)).toList();
+  }
+
+  Future<List<Habit>> habits(String sid) async {
+    final q = await db.collection('spaces').doc(sid).collection('habits').get();
+    return q.docs.map((d) => Habit.fromDoc(sid, d)).toList();
+  }
+
+  Future<List<Activity>> activity(String sid) async {
+    final q = await db.collection('spaces').doc(sid).collection('activity').get();
+    return q.docs.map(Activity.fromDoc).toList();
+  }
+
+  Widget app({Widget home = const HomeShell()}) => MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: settings),
+          Provider<AuthService>.value(value: AuthService()),
+          Provider<Repository>.value(value: repo),
+          ChangeNotifierProvider<AppData>(
+            create: (_) => AppData(repo: repo, uid: 'a', displayName: 'Amra Hodžić', email: 'amra@duha.ba'),
+          ),
+        ],
+        child: Consumer<SettingsController>(
+          builder: (context, s, _) => DuhaApp.materialApp(s, home: home),
+        ),
+      );
+}

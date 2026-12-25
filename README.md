@@ -1,16 +1,156 @@
-# duha_app
+# Duha
 
-A new Flutter project.
+Besplatna aplikacija za zadatke, navike, projekte i timove. Jedan Flutter kod za Android, iPhone, web i računar.
 
-## Getting Started
+## Šta aplikacija radi
 
-This project is a starting point for a Flutter application.
+**Svakodnevno**
+* **Danas:** pozdrav, krug dnevnog napretka, navike za danas, zakašnjeli zadaci, zadaci za danas i zadaci bez roka.
+* **Brzi unos jednom rečenicom:** "sutra 9h sastanak #posao !visok" sam prepozna datum, vrijeme, oznaku i prioritet. Radi na bosanskom i engleskom (danas, sutra, prekosutra, u petak, za 3 dana, 25.12., 14:30, svaki dan, @član...).
+* **Kalendar:** mjesečni prikaz s oznakama po danima i pregled narednih 14 dana.
+* **Podsjetnici** na telefonu za rokove i navike (bez servera).
 
-A few resources to get you started if this is your first Flutter project:
+**Navike**
+* Raspored po danima u sedmici, niz uzastopnih dana, najduži niz, uspješnost u posljednjih 30 dana, mapa ispunjenosti za 20 sedmica i dnevni podsjetnik.
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+**Projekti i timovi**
+* **Lični prostor i grupe.** Grupi se pridružuje kodom od 6 znakova. Uloge: vlasnik, administrator, član.
+* **Lični i zajednički projekti** s napretkom, listom i tablom (Kanban, prevlačenje karticom).
+* **Tri vrste zadataka:** lični; **zajednički s dijelovima** (svaki član označi svoj dio, a zadatak se **sam zatvara** kad zadnji završi, uz konfete); **za bilo koga** (zatvara ga prvi koji uradi).
+* Rok, prioritet, oznake, kontrolna lista, linkovi, komentari, ponavljanje (dnevno, sedmično, mjesečno).
+* **Sprintovi:** početak i kraj, cilj sprinta, dodavanje iz backloga, grafikon napretka (burndown), zatvaranje sprinta s prebacivanjem nedovršenih zadataka.
+* **Chat** grupe i svakog zajedničkog projekta, **@spominjanje** člana (spomenuti dobija obavještenje u aplikaciji), aktivnost grupe.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+**Ciljevi**
+* Dugoročni ciljevi s ciljnim datumom, ključnim koracima i vezom na projekte i navike. Napredak se računa sam.
+
+**Izgled i rad**
+* Čist dizajn (font Inter), svijetla i tamna tema, izbor boje aplikacije, fine animacije.
+* Prilagođen ekranu: donji meni na telefonu, bočni meni na tabletu i računaru.
+* Prečice na računaru: Ctrl+N novi zadatak, Ctrl+K brzi unos, Alt+1 do 5 prelaz između ekrana.
+* Rad bez interneta: promjene se sinhronizuju kad se veza vrati.
+* Bosanski i engleski.
+
+## Šta je besplatno
+
+Firebase **Spark** plan, bez kartice: prijava (Authentication), baza (Cloud Firestore) i objava web verzije (Hosting). Besplatna kvota Firestorea je 1 GiB podataka, 50.000 čitanja i 20.000 upisa dnevno.
+
+Na Spark planu **nema** fajlova kao priloga (dijele se kao linkovi, npr. Google Drive) ni serverskog koda, pa **push obavještenja dok je aplikacija zatvorena** nisu dio ove verzije. Obavještenja unutar otvorene aplikacije i podsjetnici na telefonu rade.
+
+## Platforme
+
+| Platforma | Kako |
+|---|---|
+| Android | APK za direktnu instalaciju i AAB paket za Google Play (pravi ih GitHub) |
+| Web i računar (Windows, macOS, Linux) | web aplikacija; u Chromeu ili Edgeu: meni > "Instaliraj Duha", pa radi u svom prozoru kao program |
+| iPhone | isti kod; za instalaciju treba Mac s Xcodeom ili Apple Developer račun |
+| macOS (prava aplikacija) | moguće, treba Mac |
+
+Firebase za Windows i Linux kao prave (native) aplikacije zvanično nije namijenjen produkciji, zato je za računar predviđena web verzija.
+
+---
+
+## 1. Povezivanje s Firebaseom (jednom)
+
+Sve se radi u pregledniku, na <https://console.firebase.google.com>.
+
+1. **Novi projekat:** *Add project*, naziv npr. `duha`. Google Analytics nije potreban.
+2. **Prijava:** *Build > Authentication > Get started > Sign-in method*. Uključite **Email/Password** i **Google**.
+3. **Baza:** *Build > Firestore Database > Create database*, lokacija u Evropi (npr. `eur3`), **Production mode**.
+4. **Sigurnosna pravila:** *Firestore Database > Rules*: zalijepite sadržaj fajla [`firestore.rules`](firestore.rules) i kliknite **Publish**. (Ili ih objavljuje GitHub, vidi poglavlje 3.)
+5. **Android aplikacija:** *Project settings > General > Your apps > Add app > Android*, naziv paketa `com.medinmujkovic.duha_app`. Preuzmite `google-services.json` samo da iz njega prepišete vrijednosti.
+6. **Web aplikacija:** *Add app > Web*, nadimak `duha-web`. Uključite i *Firebase Hosting*.
+7. **Popunite [`lib/firebase_options.dart`](lib/firebase_options.dart)** (zamijenite sve `POPUNITI_...`):
+
+   | Polje | Odakle |
+   |---|---|
+   | `_projectId` | `project_id` (ili `projectId` iz web konfiguracije) |
+   | `_messagingSenderId` | `project_number` (ili `messagingSenderId`) |
+   | `android.apiKey` | `client > api_key > current_key` |
+   | `android.appId` | `client > client_info > mobilesdk_app_id` |
+   | `web.apiKey`, `web.appId` | `apiKey`, `appId` iz web konfiguracije |
+
+   S instaliranim FlutterFire CLI-jem isto radi komanda `flutterfire configure`.
+
+Ove vrijednosti nisu lozinke. Podatke štite sigurnosna pravila, pa fajl smije biti na GitHubu.
+
+## 2. Android instalacija preko GitHuba
+
+1. Pošaljite projekat na GitHub (grana `main`).
+2. **Actions > Build**: prvo se pokrenu analiza koda, testovi aplikacije i testovi sigurnosnih pravila, pa izrada.
+3. Pod **Artifacts** preuzmite `duha-android`: `app-release.apk` za direktnu instalaciju, `app-release.aab` za Google Play.
+
+### Stalni potpisni ključ (preporučeno prije dijeljenja)
+
+Bez njega se nova verzija ne može instalirati preko stare. Ključ pravite jednom (treba Java):
+
+```bash
+keytool -genkey -v -keystore duha-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias duha
+base64 -w0 duha-upload.jks > duha-upload.b64      # Windows: certutil -encode duha-upload.jks duha-upload.b64
+```
+
+Na GitHubu, *Settings > Secrets and variables > Actions*, dodajte `ANDROID_KEYSTORE_BASE64` (sadržaj `.b64` fajla), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`duha`) i `ANDROID_KEY_PASSWORD`. Fajl `duha-upload.jks` čuvajte na sigurnom (npr. USB stik) i **nikad** ga ne stavljajte u repozitorij.
+
+**Google prijava na Androidu** traži SHA-1 otisak ključa: `keytool -list -v -keystore duha-upload.jks -alias duha`, pa ga unesite u *Project settings > Your apps > Android > Add fingerprint*.
+
+## 3. Web verzija (automatska objava)
+
+Svaka izrada pravi web verziju (`duha-web` u Artifacts). Za automatsku objavu na `https://VAŠ-PROJEKAT.web.app`:
+
+1. *Project settings > Service accounts > Generate new private key* (preuzima se JSON fajl).
+2. Na GitHubu dodajte secrets `FIREBASE_SERVICE_ACCOUNT` (cijeli sadržaj JSON fajla) i `FIREBASE_PROJECT_ID`.
+
+Od tada svako slanje na `main` objavljuje web verziju i sigurnosna pravila. Domen `web.app` je unaprijed dozvoljen za Google prijavu; za vlastiti domen dodajte ga u *Authentication > Settings > Authorized domains*.
+
+## 4. iPhone
+
+Treba Mac s Xcodeom. U Firebaseu dodajte iOS aplikaciju (bundle ID `com.medinmujkovic.duhaApp`) i popunite `ios` dio u `firebase_options.dart`. GitHub pri svakoj izradi provjerava da se iOS verzija prevodi. Objava na App Storeu traži Apple Developer Program.
+
+## 5. Rad na računaru
+
+```bash
+flutter pub get
+flutter analyze               # bez ijedne napomene
+flutter test                  # testovi logike, baze i ekrana
+flutter run -d chrome         # web verzija u pregledniku
+cd rules_test && npm install && npm test   # testovi sigurnosnih pravila (treba Java 21)
+```
+
+GitHub izrada koristi Flutter 3.50.4.
+
+---
+
+## Kako radi zajednički zadatak
+
+1. Autor izabere vrstu **Zajednički s dijelovima** i članove.
+2. Svaki član označava samo **svoj dio**; to provjeravaju i sigurnosna pravila na serveru.
+3. Kad je posljednji dio označen, zadatak prelazi u **Završeno**, a ostali članovi dobiju obavještenje.
+4. Ako neko poništi svoj dio, zadatak se ponovo otvara.
+5. Ako dva člana istovremeno završe bez interneta, prva aplikacija koja to primijeti zatvara zadatak u transakciji, tačno jednom.
+
+## Testovi
+
+* `test/`: 44 testa: pravila zadataka, brzi unos, navike, sprintovi, ciljevi, baza (na lažnoj Firestore bazi) i stvarni ekrani (dodavanje zadatka, zajednički zadatak, navika, chat, svi ekrani na telefonu i računaru, svijetlo i tamno).
+* `rules_test/`: 37 provjera sigurnosnih pravila na Firestore emulatoru (ko smije čitati i mijenjati šta).
+* `screenshots_test/`: snimci ekrana za vizuelni pregled (`flutter test --update-goldens screenshots_test/screens_test.dart`).
+
+## Struktura koda
+
+```
+lib/
+  main.dart, app.dart           pokretanje, tema, jezici, prijava
+  firebase_options.dart         podaci vašeg Firebase projekta
+  l10n/strings.dart             prevodi
+  models/                       zadatak, prostor, projekat, navika, sprint, cilj, poruka
+  logic/                        pravila bez Firebasea (zadaci, brzi unos, navike, sprint, ciljevi)
+  services/                     baza, prijava, podaci aplikacije, podsjetnici, postavke
+  screens/                      ekrani
+  ui/                           tema i elementi (kartice, animacije, chat, grafikon, tabla)
+firestore.rules                 sigurnosna pravila
+firebase.json                   objava pravila i web verzije
+.github/workflows/build.yml     testovi i izrada za Android, web i iOS
+```
+
+## Licence
+
+Font **Inter** (Rasmus Andersson) je pod licencom SIL Open Font License 1.1 ([`assets/fonts/Inter-LICENSE.txt`](assets/fonts/Inter-LICENSE.txt)), koja dozvoljava ugradnju u aplikaciju.

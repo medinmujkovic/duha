@@ -1,0 +1,246 @@
+rules_version = '2';
+
+// Sigurnosna pravila za aplikaciju Duha.
+// Kopirati u Firebase konzolu: Firestore Database > Rules > Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    function spaceData(spaceId) {
+      return get(/databases/$(database)/documents/spaces/$(spaceId)).data;
+    }
+    function isMember(spaceId) {
+      return signedIn() && me() in spaceData(spaceId).memberIds;
+    }
+    function isManager(spaceId) {
+      return isMember(spaceId) && spaceData(spaceId).roles[me()] in ['owner', 'admin'];
+    }
+    // Stanje nakon cijelog paketa upisa (npr. grupa i kod se prave zajedno).
+    function isManagerAfter(spaceId) {
+      let d = getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data;
+      return signedIn() && me() in d.memberIds && d.roles[me()] in ['owner', 'admin'];
+    }
+
+    // ---------- Korisnici ----------
+    match /users/{userId} {
+      allow read, write: if signedIn() && me() == userId;
+    }
+
+    // ---------- Kodovi za pozivnice ----------
+    // Kod se može pročitati samo ako se zna (get), lista kodova nije dostupna.
+    match /inviteCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isManagerAfter(request.resource.data.spaceId);
+      allow delete: if isManager(resource.data.spaceId);
+    }
+
+    // ---------- Prostori (lični i grupe) ----------
+    match /spaces/{spaceId} {
+
+      function managerUpdate() {
+        let r = resource.data;
+        let n = request.resource.data;
+        return me() in r.memberIds
+          && r.roles[me()] in ['owner', 'admin']
+          && n.type == r.type
+          && (n.ownerId == r.ownerId || r.ownerId == me())
+          && n.ownerId in n.memberIds
+          && n.roles[n.ownerId] == 'owner';
+      }
+
+      // Pridruživanje: korisnik dodaje samo sebe, uz tačan kod grupe.
+      function joinSelf() {
+        let r = resource.data;
+        let n = request.resource.data;
+        return r.type == 'group'
+          && !(me() in r.memberIds)
+          && r.inviteCode != null
+          && n.lastJoinCode == r.inviteCode
+          && n.memberIds == r.memberIds.concat([me()])
+          && n.roles[me()] == 'member'
+          && n.roles.diff(r.roles).affectedKeys().hasOnly([me()])
+          && n.memberNames.diff(r.memberNames).affectedKeys().hasOnly([me()])
+          && changed().hasOnly(['memberIds', 'roles', 'memberNames', 'lastJoinCode']);
+      }
+
+      // Napuštanje grupe: član uklanja samo sebe (vlasnik ne može).
+      function leaveSelf() {
+        let r = resource.data;
+        let n = request.resource.data;
+        return me() in r.memberIds
+          && r.ownerId != me()
+          && n.memberIds == r.memberIds.removeAll([me()])
+          && r.roles.diff(n.roles).affectedKeys().hasOnly([me()])
+          && r.memberNames.diff(n.memberNames).affectedKeys().hasOnly([me()])
+          && changed().hasOnly(['memberIds', 'roles', 'memberNames']);
+      }
+
+      // Promjena vlastitog imena.
+      function ownName() {
+        return me() in resource.data.memberIds
+          && changed().hasOnly(['memberNames'])
+          && request.resource.data.memberNames.diff(resource.data.memberNames)
+               .affectedKeys().hasOnly([me()]);
+      }
+
+      allow read: if signedIn() && me() in resource.data.memberIds;
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == me()
+        && request.resource.data.memberIds == [me()]
+        && request.resource.data.roles[me()] == 'owner'
+        && (
+          (request.resource.data.type == 'group')
+          || (request.resource.data.type == 'personal' && spaceId == 'p_' + me())
+        );
+
+      allow update: if signedIn()
+        && (managerUpdate() || joinSelf() || leaveSelf() || ownName());
+
+      allow delete: if signedIn()
+        && resource.data.ownerId == me()
+        && resource.data.type == 'group';
+
+      // ---------- Projekti ----------
+      match /projects/{projectId} {
+        allow read: if isMember(spaceId);
+        allow create: if isMember(spaceId) && request.resource.data.createdBy == me();
+        // Brojače zadataka (ukupno/završeno) ažurira svaki član; ostalo autor ili administrator.
+        allow update: if isMember(spaceId) && (
+          resource.data.createdBy == me()
+          || isManager(spaceId)
+          || changed().hasOnly(['taskCount', 'doneCount'])
+        );
+        allow delete: if isMember(spaceId)
+          && (resource.data.createdBy == me() || isManager(spaceId));
+
+        // Chat projekta
+        match /messages/{messageId} {
+          allow read: if isMember(spaceId);
+          allow create: if isMember(spaceId)
+            && request.resource.data.authorId == me()
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 4000;
+          allow delete: if isMember(spaceId)
+            && (resource.data.authorId == me() || isManager(spaceId));
+        }
+      }
+
+      // ---------- Zadaci ----------
+      match /tasks/{taskId} {
+
+        // Učesnik smije mijenjati samo status, svoj dio i kontrolnu listu.
+        function participantUpdate() {
+          let r = resource.data;
+          let n = request.resource.data;
+          let canAct = me() in r.assigneeIds
+            || r.type == 'anyone'
+            || r.assigneeIds.size() == 0;
+          return canAct
+            && changed().hasOnly(['parts', 'status', 'completedAt', 'completedBy',
+                                  'updatedAt', 'checklist', 'commentCount'])
+            && (!('parts' in changed())
+                || n.parts.diff(r.parts).affectedKeys().hasOnly([me()]));
+        }
+
+        // Svaki član smije povećati broj komentara.
+        function commentCountOnly() {
+          return changed().hasOnly(['commentCount']);
+        }
+
+        // Pri brisanju projekta zadaci ostaju, ali bez projekta.
+        function detachProject() {
+          return changed().hasOnly(['projectId', 'updatedAt'])
+            && request.resource.data.projectId == null;
+        }
+
+        // Planiranje sprinta: svaki član smije premjestiti zadatak u sprint ili backlog.
+        function planning() {
+          return changed().hasOnly(['sprintId', 'updatedAt']);
+        }
+
+        allow read: if isMember(spaceId);
+
+        allow create: if isMember(spaceId)
+          && request.resource.data.createdBy in spaceData(spaceId).memberIds
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 500;
+
+        allow update: if isMember(spaceId) && (
+          resource.data.createdBy == me()
+          || isManager(spaceId)
+          || participantUpdate()
+          || commentCountOnly()
+          || detachProject()
+          || planning()
+        );
+
+        allow delete: if isMember(spaceId)
+          && (resource.data.createdBy == me() || isManager(spaceId));
+
+        // ---------- Komentari ----------
+        match /comments/{commentId} {
+          allow read: if isMember(spaceId);
+          allow create: if isMember(spaceId)
+            && request.resource.data.authorId == me()
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 5000;
+          allow delete: if isMember(spaceId) && (
+            resource.data.authorId == me()
+            || isManager(spaceId)
+            || get(/databases/$(database)/documents/spaces/$(spaceId)/tasks/$(taskId)).data.createdBy == me()
+          );
+        }
+      }
+
+      // ---------- Navike (lični prostor) ----------
+      match /habits/{habitId} {
+        allow read, write: if isMember(spaceId);
+      }
+
+      // ---------- Sprintovi ----------
+      match /sprints/{sprintId} {
+        allow read: if isMember(spaceId);
+        allow create: if isMember(spaceId) && request.resource.data.createdBy == me();
+        allow update: if isMember(spaceId);
+        allow delete: if isMember(spaceId)
+          && (resource.data.createdBy == me() || isManager(spaceId));
+      }
+
+      // ---------- Ciljevi ----------
+      match /goals/{goalId} {
+        allow read: if isMember(spaceId);
+        allow create: if isMember(spaceId) && request.resource.data.createdBy == me();
+        allow update: if isMember(spaceId);
+        allow delete: if isMember(spaceId)
+          && (resource.data.createdBy == me() || isManager(spaceId));
+      }
+
+      // ---------- Chat grupe ----------
+      match /messages/{messageId} {
+        allow read: if isMember(spaceId);
+        allow create: if isMember(spaceId)
+          && request.resource.data.authorId == me()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 4000;
+        allow delete: if isMember(spaceId)
+          && (resource.data.authorId == me() || isManager(spaceId));
+      }
+
+      // ---------- Aktivnost ----------
+      match /activity/{activityId} {
+        allow read: if isMember(spaceId);
+        allow create: if isMember(spaceId) && request.resource.data.actorId == me();
+        allow delete: if isManager(spaceId);
+      }
+    }
+  }
+}

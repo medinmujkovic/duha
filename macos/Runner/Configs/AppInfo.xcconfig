@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = duha_app
+PRODUCT_NAME = Duha
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.duhaApp
+PRODUCT_BUNDLE_IDENTIFIER = com.medinmujkovic.duhaApp
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2025 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 com.medinmujkovic. All rights reserved.
