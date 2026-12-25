@@ -17,7 +17,8 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.medinmujkovic.duha_app"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications i androidx.core traže najmanje API 37.
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
