@@ -29,12 +29,12 @@ class DefaultFirebaseOptions {
   }
 
   /// Zajedničko za sve platforme.
-  static const String _projectId = 'POPUNITI_PROJECT_ID';
-  static const String _messagingSenderId = 'POPUNITI_PROJECT_NUMBER';
+  static const String _projectId = 'duha-dbc3b';
+  static const String _messagingSenderId = '669552227371';
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'POPUNITI_ANDROID_API_KEY',
-    appId: 'POPUNITI_ANDROID_APP_ID',
+    apiKey: 'AIzaSyAaiwfNbqN5KySpJ6ZHprH811bj7tGqgME',
+    appId: '1:669552227371:android:301e8a424c528de188e66e',
     messagingSenderId: _messagingSenderId,
     projectId: _projectId,
     storageBucket: '$_projectId.firebasestorage.app',
