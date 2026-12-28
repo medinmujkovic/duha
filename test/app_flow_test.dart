@@ -1,4 +1,5 @@
 import 'package:duha_app/models/task.dart';
+import 'package:duha_app/ui/check_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,7 +22,7 @@ void main() {
     await settle(t);
     expect(find.textContaining('Amra'), findsWidgets);
 
-    await t.tap(find.text('Novi zadatak'));
+    await t.tap(find.byTooltip('Novi zadatak'));
     await settle(t);
     await t.enterText(find.byType(TextField).last, 'Kupiti mlijeko #kuća !visok');
     await t.pump();
@@ -35,7 +36,7 @@ void main() {
     expect(open.single.priority, 2);
     expect(open.single.tags, ['kuća']);
 
-    await t.tap(find.bySemanticsLabel('Kupiti mlijeko'));
+    await t.tap(find.byType(CheckButton).first);
     await settle(t);
     expect(await h.openTasks('p_a'), isEmpty);
     expect(find.textContaining('Sve je urađeno'), findsOneWidget);
@@ -57,12 +58,12 @@ void main() {
     await t.pumpWidget(h.app());
     await settle(t);
     expect(find.text('Godišnji izvještaj'), findsOneWidget);
-    expect(find.text('0/2 završeno'), findsOneWidget);
+    expect(find.textContaining('0/2', findRichText: true), findsOneWidget);
 
-    await t.tap(find.bySemanticsLabel('Godišnji izvještaj'));
+    await t.tap(find.byType(CheckButton).first);
     await settle(t);
     expect(find.text('Čeka druge'), findsOneWidget);
-    expect(find.text('1/2 završeno'), findsOneWidget);
+    expect(find.textContaining('1/2', findRichText: true), findsOneWidget);
     final task = await h.task(sid, 't1');
     h.repo.toggle(task, 'b', 'Belma Kovač', true);
     await settle(t);
@@ -100,7 +101,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Navike').last);
     await settle(t);
-    await t.tap(find.text('Nova navika').first);
+    await t.tap(find.byTooltip('Nova navika'));
     await settle(t);
     await t.enterText(find.byType(TextField).first, 'Čitanje 20 minuta');
     await t.tap(find.text('Sačuvaj'));

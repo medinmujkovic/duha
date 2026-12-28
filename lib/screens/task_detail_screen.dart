@@ -10,6 +10,7 @@ import '../models/task.dart';
 import '../services/app_data.dart';
 import '../ui/helpers.dart';
 import '../ui/task_tile.dart';
+import 'focus_screen.dart';
 import 'task_editor_screen.dart';
 
 class TaskDetailScreen extends StatefulWidget {
@@ -181,7 +182,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           _InfoRow(
             icon: t.recurrence == Recurrence.none ? Icons.event : Icons.repeat,
             text: formatDue(context, due, t.hasDueTime) +
-                (t.recurrence == Recurrence.none ? '' : ' · ${recurrenceLabel(context, t.recurrence)}'),
+                (t.recurrence == Recurrence.none ? '' : ', ${taskRecurrence(context, t)}'),
             color: overdue ? cs.error : null,
           ),
         if (t.tags.isNotEmpty)
@@ -206,8 +207,41 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           onPressed: canToggle ? () => TaskTile.toggle(context, t) : null,
           icon: Icon(actionIcon),
           label: Text(actionLabel),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         ),
+        if (!t.isDone) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => FocusScreen(task: t))),
+                icon: const Icon(Icons.timer_outlined),
+                label: FitText(context.tr('focus')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Builder(builder: (context) {
+                final data = context.watch<AppData>();
+                final inPlan = data.myDayKeys.contains(AppData.taskKey(t));
+                return OutlinedButton.icon(
+                  onPressed: () => fire(context, () => data.toggleMyDay(t)),
+                  icon: Icon(inPlan ? Icons.wb_sunny_rounded : Icons.wb_sunny_outlined),
+                  label: FitText(context.tr(inPlan ? 'removeFromPlan' : 'addToPlan')),
+                );
+              }),
+            ),
+          ]),
+        ],
+        if (t.focusMinutes > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: _InfoRow(
+              icon: Icons.timer_rounded,
+              text: context.tr('focusTotal', {'time': formatMinutes(context, t.focusMinutes)}),
+            ),
+          ),
 
         // Dijelovi zajedničkog zadatka
         if (shared && space != null) ...[

@@ -10,6 +10,7 @@ import '../ui/kanban_board.dart';
 import '../ui/quick_add.dart';
 import '../ui/task_tile.dart';
 import 'projects_screen.dart';
+import 'templates_screen.dart';
 
 class ProjectScreen extends StatefulWidget {
   const ProjectScreen({super.key, required this.spaceId, required this.projectId});
@@ -118,6 +119,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
             if (canEdit)
               PopupMenuButton<String>(
                 onSelected: (v) async {
+                  if (v == 'template') {
+                    await saveProjectAsTemplate(context, space.id, project);
+                    return;
+                  }
                   if (v == 'edit') {
                     final r = await showProjectEditor(context, project: project);
                     if (r != null && context.mounted) {
@@ -134,12 +139,13 @@ class _ProjectScreenState extends State<ProjectScreen> {
                 },
                 itemBuilder: (ctx) => [
                   PopupMenuItem(value: 'edit', child: Text(ctx.tr('editProject'))),
+                  PopupMenuItem(value: 'template', child: Text(ctx.tr('saveAsTemplate'))),
                   PopupMenuItem(value: 'delete', child: Text(ctx.tr('deleteProject'))),
                 ],
               ),
           ],
           bottom: isGroup
-              ? TabBar(tabs: [Tab(text: context.tr('tasks')), Tab(text: context.tr('chat'))])
+              ? TabBar(tabs: [Tab(child: FitText(context.tr('tasks'))), Tab(child: FitText(context.tr('chat')))])
               : null,
         ),
         floatingActionButton: Builder(builder: (context) {

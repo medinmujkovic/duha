@@ -54,14 +54,22 @@ class _SpaceScreenState extends State<SpaceScreen> {
               },
               child: Text(ctx.tr('newCode')),
             ),
-          FilledButton.icon(
+          TextButton.icon(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: ctx.tr('inviteText', {'name': s.name, 'code': code})));
               Navigator.pop(ctx);
               showSnack(context, context.tr('copied'));
             },
             icon: const Icon(Icons.copy_rounded, size: 18),
-            label: Text(ctx.tr('invite')),
+            label: Text(ctx.tr('copy')),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              shareInvite(context, s);
+            },
+            icon: const Icon(Icons.share_rounded, size: 18),
+            label: Text(ctx.tr('share')),
           ),
         ],
       ),

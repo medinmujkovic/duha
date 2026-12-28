@@ -23,6 +23,14 @@ class AppData extends ChangeNotifier {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
     _spacesSub = repo.streamMySpaces(uid).listen(_onSpaces, onError: _onError);
+    _profileWatch = _Watch<Map<String, dynamic>>(() => repo.streamProfile(uid), (p) {
+      _profile = p;
+      notifyListeners();
+    }, (_) {});
+    _templatesWatch = _Watch<List<Map<String, dynamic>>>(() => repo.streamTemplates(uid), (t) {
+      _templates = t;
+      notifyListeners();
+    }, (_) {});
     _scheduleMidnight();
   }
 
@@ -36,10 +44,13 @@ class AppData extends ChangeNotifier {
 
   late final DateTime _startedAt = _clock();
   StreamSubscription<List<Space>>? _spacesSub;
-  final Map<String, List<StreamSubscription<Object?>>> _subs = {};
-  StreamSubscription<List<TaskItem>>? _doneTodaySub;
-  final Map<String, StreamSubscription<List<TaskItem>>> _doneTodaySubs = {};
+  final Map<String, List<_Watch<Object?>>> _subs = {};
+  final Map<String, _Watch<List<TaskItem>>> _doneTodaySubs = {};
   Timer? _midnight;
+  _Watch<Map<String, dynamic>>? _profileWatch;
+  _Watch<List<Map<String, dynamic>>>? _templatesWatch;
+  Map<String, dynamic> _profile = const {};
+  List<Map<String, dynamic>> _templates = const [];
 
   final Map<String, List<TaskItem>> _open = {};
   final Map<String, List<TaskItem>> _doneToday = {};
@@ -117,6 +128,37 @@ class AppData extends ChangeNotifier {
   List<Habit> get habits => _habits;
   List<Habit> get habitsToday => HabitLogic.dueOn(_habits, now);
 
+  // ---------- Plan dana i šabloni ----------
+
+  static String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
+
+  static String taskKey(TaskItem t) => '${t.spaceId}/${t.id}';
+
+  /// Zadaci koje je korisnik izabrao za danas (prazno ako plan nije za danas).
+  Set<String> get myDayKeys {
+    final m = _profile['myDay'];
+    if (m is! Map || m['date'] != dayKey(now)) return const {};
+    return {for (final k in (m['tasks'] as List?) ?? const []) k.toString()};
+  }
+
+  List<TaskItem> get myDayTasks {
+    final keys = myDayKeys;
+    return allOpenTasks.where((t) => keys.contains(taskKey(t))).toList();
+  }
+
+  Future<void> setMyDay(Iterable<TaskItem> tasks) =>
+      repo.setMyDay(uid, dayKey(now), [for (final t in tasks) taskKey(t)]);
+
+  Future<void> toggleMyDay(TaskItem t) {
+    final keys = {...myDayKeys};
+    final k = taskKey(t);
+    keys.contains(k) ? keys.remove(k) : keys.add(k);
+    return repo.setMyDay(uid, dayKey(now), keys.toList());
+  }
+
+  List<Map<String, dynamic>> get templates => _templates;
+
   // ---------- Chat ----------
 
   DateTime? lastMessageAt(String spaceId) => _lastMessage[spaceId];
@@ -129,12 +171,20 @@ class AppData extends ChangeNotifier {
   }
 
   void _onError(Object e) {
+    debugPrint('AppData: $e');
     error = e;
     notifyListeners();
   }
 
-  void _add(String spaceId, StreamSubscription<Object?> s) =>
-      (_subs[spaceId] ??= []).add(s);
+  /// Prati jedan tok podataka prostora. Nakon greške se ponovo pretplati
+  /// (rastuće čekanje), a tek ako ne uspije ni tada, greška se prikaže.
+  void _watch<T>(String spaceId, Stream<T> Function() open, void Function(T) onData) {
+    final w = _Watch<T>(open, (v) {
+      onData(v);
+      notifyListeners();
+    }, _onError);
+    (_subs[spaceId] ??= []).add(w as _Watch<Object?>);
+  }
 
   void _onSpaces(List<Space> spaces) {
     _spaces = spaces;
@@ -143,8 +193,8 @@ class AppData extends ChangeNotifier {
     final ids = spaces.map((s) => s.id).toSet();
 
     for (final id in _subs.keys.where((k) => !ids.contains(k)).toList()) {
-      for (final s in _subs.remove(id)!) {
-        s.cancel();
+      for (final w in _subs.remove(id)!) {
+        w.cancel();
       }
       _doneTodaySubs.remove(id)?.cancel();
       _open.remove(id);
@@ -155,35 +205,24 @@ class AppData extends ChangeNotifier {
     }
 
     for (final s in spaces) {
-      if (_subs.containsKey(s.id)) continue;
-      _add(s.id, repo.streamOpenTasks(s.id).listen((tasks) {
+      // Novi prostor (upravo napravljen ili tek pridružen) pratimo tek kad
+      // ga server potvrdi; ranije bi pravila odbila čitanje njegovih podataka.
+      if (_subs.containsKey(s.id) || !s.synced) continue;
+      _watch<List<TaskItem>>(s.id, () => repo.streamOpenTasks(s.id), (tasks) {
         _open[s.id] = tasks;
         _reconcileIfNeeded(tasks);
-        notifyListeners();
-      }, onError: _onError));
-      _add(s.id, repo.streamProjects(s.id).listen((p) {
-        _projects[s.id] = p;
-        notifyListeners();
-      }, onError: (_) {}));
-      _add(s.id, repo.streamGoals(s.id).listen((g) {
-        _goals[s.id] = g;
-        notifyListeners();
-      }, onError: (_) {}));
+      });
+      _watch<List<Project>>(s.id, () => repo.streamProjects(s.id), (p) => _projects[s.id] = p);
+      _watch<List<Goal>>(s.id, () => repo.streamGoals(s.id), (g) => _goals[s.id] = g);
       if (s.isPersonal) {
-        _add(s.id, repo.streamHabits(s.id).listen((h) {
-          _habits = h;
-          notifyListeners();
-        }, onError: (_) {}));
+        _watch<List<Habit>>(s.id, () => repo.streamHabits(s.id), (h) => _habits = h);
       } else {
-        _add(s.id, repo.streamActivity(s.id, limit: 5).listen(
-              (acts) => _onActivity(s.id, acts),
-              onError: (_) {},
-            ));
-        _add(s.id, repo.streamMessages(s.id, limit: 1).listen((List<Message> m) {
+        _watch<List<Activity>>(
+            s.id, () => repo.streamActivity(s.id, limit: 5), (acts) => _onActivity(s.id, acts));
+        _watch<List<Message>>(s.id, () => repo.streamMessages(s.id, limit: 1), (m) {
           final at = m.isEmpty ? null : m.first.createdAt;
           if (at != null) _lastMessage[s.id] = at;
-          notifyListeners();
-        }, onError: (_) {}));
+        });
       }
       _subscribeDoneToday(s.id);
     }
@@ -193,11 +232,11 @@ class AppData extends ChangeNotifier {
   void _subscribeDoneToday(String spaceId) {
     _doneTodaySubs.remove(spaceId)?.cancel();
     final n = now;
-    _doneTodaySubs[spaceId] =
-        repo.streamDoneSince(spaceId, DateTime(n.year, n.month, n.day)).listen((t) {
+    _doneTodaySubs[spaceId] = _Watch<List<TaskItem>>(
+        () => repo.streamDoneSince(spaceId, DateTime(n.year, n.month, n.day)), (t) {
       _doneToday[spaceId] = t;
       notifyListeners();
-    }, onError: (_) {});
+    }, _onError);
   }
 
   void _scheduleMidnight() {
@@ -238,11 +277,12 @@ class AppData extends ChangeNotifier {
   @override
   void dispose() {
     _spacesSub?.cancel();
-    _doneTodaySub?.cancel();
+    _profileWatch?.cancel();
+    _templatesWatch?.cancel();
     _midnight?.cancel();
     for (final l in _subs.values) {
-      for (final s in l) {
-        s.cancel();
+      for (final w in l) {
+        w.cancel();
       }
     }
     for (final s in _doneTodaySubs.values) {
@@ -250,5 +290,44 @@ class AppData extends ChangeNotifier {
     }
     _events.close();
     super.dispose();
+  }
+}
+
+/// Jedna pretplata na tok, s ponovnim pokušajem nakon greške.
+class _Watch<T> {
+  _Watch(this._open, this._onData, this._onFail) {
+    _start();
+  }
+
+  static const _delays = [1, 2, 4, 8, 15, 30];
+
+  final Stream<T> Function() _open;
+  final void Function(T) _onData;
+  final void Function(Object) _onFail;
+  StreamSubscription<T>? _sub;
+  Timer? _retry;
+  int _attempt = 0;
+  bool _closed = false;
+
+  void _start() {
+    if (_closed) return;
+    _sub = _open().listen((v) {
+      _attempt = 0;
+      _onData(v);
+    }, onError: (Object e) {
+      _sub?.cancel();
+      if (_closed) return;
+      if (_attempt >= _delays.length) {
+        _onFail(e);
+        return;
+      }
+      _retry = Timer(Duration(seconds: _delays[_attempt++]), _start);
+    });
+  }
+
+  void cancel() {
+    _closed = true;
+    _retry?.cancel();
+    _sub?.cancel();
   }
 }

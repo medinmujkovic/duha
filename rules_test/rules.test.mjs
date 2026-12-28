@@ -95,6 +95,28 @@ await check('navike samo u svom prostoru', async () => {
   await assertSucceeds(A.collection('spaces/p_a/habits').add({ name: 'Čitanje', log: {} }));
   await assertFails(B.collection('spaces/p_a/habits').add({ name: 'X' }));
 });
+await check('učesnik bilježi minute fokusa', () =>
+  assertSucceeds(C.doc('spaces/g1/tasks/t1').update({ focusMinutes: FV.increment(25), updatedAt: ts })));
+await check('ne-član ne bilježi fokus', () =>
+  assertFails(X.doc('spaces/g1/tasks/t1').update({ focusMinutes: FV.increment(25) })));
+await check('reakcije na poruku, ali ne i izmjena teksta', async () => {
+  const m = await B.collection('spaces/g1/messages').add({ authorId: 'b', authorName: 'Belma', text: 'Zdravo', createdAt: ts });
+  await assertSucceeds(C.doc(`spaces/g1/messages/${m.id}`).update({ 'reactions.👍': FV.arrayUnion('c') }));
+  await assertFails(C.doc(`spaces/g1/messages/${m.id}`).update({ text: 'Promijenjeno' }));
+  await assertFails(X.doc(`spaces/g1/messages/${m.id}`).update({ 'reactions.👍': FV.arrayUnion('x') }));
+});
+await check('odgovor na poruku', () =>
+  assertSucceeds(C.collection('spaces/g1/messages').add({ authorId: 'c', authorName: 'Emir', text: 'Može', createdAt: ts, replyTo: { id: 'm', author: 'Belma', text: 'Zdravo' } })));
+await check('upravitelj direktno dodaje kontakt u grupu', async () => {
+  await assertSucceeds(A.doc('spaces/g1').update({ memberIds: FV.arrayUnion('d'), 'roles.d': 'member', 'memberNames.d': 'Dino' }));
+  await assertFails(C.doc('spaces/g1').update({ memberIds: FV.arrayUnion('e'), 'roles.e': 'member', 'memberNames.e': 'Edin' }));
+});
+await check('plan dana i šabloni samo za sebe', async () => {
+  await assertSucceeds(A.doc('users/a').set({ myDay: { date: '20261228', tasks: ['g1/t1'] } }, { merge: true }));
+  await assertSucceeds(A.collection('users/a/templates').add({ name: 'Audit', tasks: [] }));
+  await assertFails(B.collection('users/a/templates').get());
+  await assertFails(B.collection('users/a/templates').add({ name: 'X', tasks: [] }));
+});
 await check('vlasnik ne može napustiti grupu', () =>
   assertFails(A.doc('spaces/g1').update({ memberIds: FV.arrayRemove('a'), 'roles.a': FV.delete(), 'memberNames.a': FV.delete() })));
 await check('član napušta grupu', () =>

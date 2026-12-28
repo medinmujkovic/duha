@@ -94,26 +94,20 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    Container(
-                      width: 72,
-                      height: 72,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: cs.primary,
-                        borderRadius: BorderRadius.circular(22),
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(26),
+                        child: Image.asset('assets/icon/icon.png', width: 96, height: 96),
                       ),
-                      child: Icon(Icons.task_alt, size: 40, color: cs.onPrimary),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     Text(context.tr('appName'),
                         textAlign: TextAlign.center,
-                        style: Theme.of(context)
-                            .textTheme
-                            .displaySmall
-                            ?.copyWith(fontWeight: FontWeight.w800, color: cs.primary)),
+                        style: Theme.of(context).textTheme.displaySmall?.copyWith(color: cs.onSurface)),
+                    const SizedBox(height: 6),
                     Text(context.tr('tagline'),
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: cs.onSurfaceVariant)),
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 32),
                     if (_register) ...[
                       TextFormField(
@@ -152,7 +146,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     const SizedBox(height: 20),
                     FilledButton(
                       onPressed: _busy ? null : _submit,
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
                       child: _busy
                           ? const SizedBox(
                               width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
@@ -179,7 +173,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           : () => _run(() => context.read<AuthService>().signInWithGoogle()),
                       icon: const Icon(Icons.account_circle_outlined),
                       label: Text(context.tr('signInGoogle')),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
                     ),
                     const SizedBox(height: 16),
                     TextButton(

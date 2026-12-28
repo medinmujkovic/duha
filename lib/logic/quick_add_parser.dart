@@ -9,6 +9,8 @@ class QuickAddResult {
   final List<String> tags;
   final List<String> mentions;
   final Recurrence recurrence;
+  final int repeatEvery;
+  final List<int> repeatDays;
 
   const QuickAddResult({
     required this.title,
@@ -18,6 +20,8 @@ class QuickAddResult {
     this.tags = const [],
     this.mentions = const [],
     this.recurrence = Recurrence.none,
+    this.repeatEvery = 1,
+    this.repeatDays = const [],
   });
 
   bool get hasExtras =>
@@ -55,6 +59,8 @@ class QuickAddParser {
     int minute = 0;
     int? priority;
     var recurrence = Recurrence.none;
+    var repeatEvery = 1;
+    final repeatDays = <int>{};
     final tags = <String>[];
     final mentions = <String>[];
 
@@ -71,7 +77,35 @@ class QuickAddParser {
       return text;
     }
 
-    // Ponavljanje
+    // Ponavljanje (prvo duži izrazi, da "svaki radni dan" ne postane "svaki dan")
+    cut(_w(r'svaki radni dan|svakog radnog dana|radnim danima|every weekday|weekdays'),
+        (_) => recurrence = Recurrence.weekdays);
+    cut(_w(r'(?:svakih|every)\s+(\d{1,2})\s+(?:dana|days)'), (m) {
+      final n = int.parse(m.group(1)!);
+      if (n >= 2) {
+        recurrence = Recurrence.interval;
+        repeatEvery = n;
+      }
+    });
+    if (recurrence == Recurrence.none) {
+      // "svake srijede i petka", "every monday and thursday"
+      const names = {
+        'ponedjeljka': 1, 'ponedeljka': 1, 'monday': 1, 'mondays': 1,
+        'utorka': 2, 'tuesday': 2, 'tuesdays': 2,
+        'srijede': 3, 'wednesday': 3, 'wednesdays': 3,
+        'četvrtka': 4, 'cetvrtka': 4, 'thursday': 4, 'thursdays': 4,
+        'petka': 5, 'friday': 5, 'fridays': 5,
+        'subote': 6, 'saturday': 6, 'saturdays': 6,
+        'nedjelje': 7, 'sunday': 7, 'sundays': 7,
+      };
+      final day = names.keys.join('|');
+      cut(_w('(?:svakog|svake|every)\\s+($day)(?:\\s*(?:,|i|and)\\s*($day))*'), (m) {
+        for (final w in RegExp(day, caseSensitive: false).allMatches(m.group(0)!.toLowerCase())) {
+          repeatDays.add(names[w.group(0)!]!);
+        }
+        recurrence = Recurrence.days;
+      });
+    }
     cut(_w(r'svaki dan|svakog dana|svakodnevno|every day|everyday|daily'),
         (_) => recurrence = Recurrence.daily);
     cut(_w(r'svake sedmice|svaku sedmicu|sedmično|sedmicno|every week|weekly'),
@@ -187,6 +221,16 @@ class QuickAddParser {
       // Samo vrijeme, bez datuma: ako je prošlo, znači sutra.
       if (date == null && due.isBefore(now)) due = due.add(const Duration(days: 1));
     }
+    if (due == null && recurrence == Recurrence.days && repeatDays.isNotEmpty) {
+      var d = today;
+      while (!repeatDays.contains(d.weekday)) {
+        d = d.add(const Duration(days: 1));
+      }
+      due = d;
+    }
+    if (due == null && recurrence == Recurrence.weekdays && today.weekday > DateTime.friday) {
+      due = today.add(Duration(days: 8 - today.weekday));
+    }
     if (due == null && recurrence != Recurrence.none) due = today;
 
     var title = text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -202,6 +246,8 @@ class QuickAddParser {
       tags: tags,
       mentions: mentions,
       recurrence: recurrence,
+      repeatEvery: repeatEvery,
+      repeatDays: repeatDays.toList()..sort(),
     );
   }
 

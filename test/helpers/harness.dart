@@ -20,8 +20,8 @@ class Harness {
   final Repository repo;
   final SettingsController settings;
 
-  static Future<Harness> create({String lang = 'bs', ThemeMode theme = ThemeMode.light}) async {
-    SharedPreferences.setMockInitialValues({'lang': lang, 'theme': theme.name});
+  static Future<Harness> create({String lang = 'bs', ThemeMode theme = ThemeMode.light, String palette = 'tirkiz'}) async {
+    SharedPreferences.setMockInitialValues({'lang': lang, 'theme': theme.name, 'palette': palette});
     final prefs = await SharedPreferences.getInstance();
     final db = FakeFirebaseFirestore();
     final repo = Repository(db);

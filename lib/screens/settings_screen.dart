@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +8,12 @@ import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_controller.dart';
 import '../ui/helpers.dart';
+import '../ui/palette_picker.dart';
+import 'contacts_screen.dart';
+import 'stats_screen.dart';
+
+bool get isPhoneOs =>
+    !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -69,8 +76,8 @@ class SettingsScreen extends StatelessWidget {
                 child: SegmentedButton<String>(
                   showSelectedIcon: false,
                   segments: const [
-                    ButtonSegment(value: 'bs', label: Text('Bosanski')),
-                    ButtonSegment(value: 'en', label: Text('English')),
+                    ButtonSegment(value: 'bs', label: FitText('Bosanski')),
+                    ButtonSegment(value: 'en', label: FitText('English')),
                   ],
                   selected: {s.lang},
                   onSelectionChanged: (v) => s.setLang(v.first),
@@ -82,9 +89,9 @@ class SettingsScreen extends StatelessWidget {
                 child: SegmentedButton<ThemeMode>(
                   showSelectedIcon: false,
                   segments: [
-                    ButtonSegment(value: ThemeMode.system, icon: const Icon(Icons.brightness_auto_rounded, size: 18), label: Text(context.tr('themeSystem'))),
-                    ButtonSegment(value: ThemeMode.light, icon: const Icon(Icons.light_mode_rounded, size: 18), label: Text(context.tr('themeLight'))),
-                    ButtonSegment(value: ThemeMode.dark, icon: const Icon(Icons.dark_mode_rounded, size: 18), label: Text(context.tr('themeDark'))),
+                    ButtonSegment(value: ThemeMode.system, icon: const Icon(Icons.brightness_auto_rounded, size: 18), label: FitText(context.tr('themeSystem'))),
+                    ButtonSegment(value: ThemeMode.light, icon: const Icon(Icons.light_mode_rounded, size: 18), label: FitText(context.tr('themeLight'))),
+                    ButtonSegment(value: ThemeMode.dark, icon: const Icon(Icons.dark_mode_rounded, size: 18), label: FitText(context.tr('themeDark'))),
                   ],
                   selected: {s.themeMode},
                   onSelectionChanged: (v) => s.setTheme(v.first),
@@ -92,12 +99,8 @@ class SettingsScreen extends StatelessWidget {
               ),
               SectionHeader(context.tr('accentColor')),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ColorChoice(
-                  value: s.accent.toARGB32(),
-                  colors: SettingsController.accents.map(Color.new).toList(),
-                  onChanged: s.setAccent,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: PalettePicker(value: s.palette, onChanged: s.setPalette),
               ),
               if (NotificationService.instance.supported) ...[
                 SectionHeader(context.tr('reminders')),
@@ -125,6 +128,21 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ]),
               ],
+              SectionHeader(context.tr('more')),
+              card([
+                ListTile(
+                  leading: const Icon(Icons.insights_rounded),
+                  title: Text(context.tr('stats')),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.people_alt_rounded),
+                  title: Text(context.tr('contacts')),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ContactsScreen())),
+                ),
+              ]),
               SectionHeader(context.tr('about')),
               card([
                 ListTile(
@@ -132,11 +150,13 @@ class SettingsScreen extends StatelessWidget {
                   title: Text(context.tr('appName')),
                   subtitle: Text(context.tr('aboutText')),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.keyboard_rounded),
-                  title: Text(context.tr('shortcuts')),
-                  subtitle: Text(context.tr('shortcutsText')),
-                ),
+                // Prečice imaju smisla samo uz tastaturu (računar, web, tablet s tastaturom).
+                if (!isPhoneOs || MediaQuery.sizeOf(context).width >= 640)
+                  ListTile(
+                    leading: const Icon(Icons.keyboard_rounded),
+                    title: Text(context.tr('shortcuts')),
+                    subtitle: Text(context.tr('shortcutsText')),
+                  ),
               ]),
               const SizedBox(height: 20),
               Padding(

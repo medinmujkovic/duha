@@ -1,4 +1,3 @@
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -10,10 +9,13 @@ import '../models/habit.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
 import '../ui/confetti.dart';
+import '../ui/day_arc.dart';
+import '../ui/day_planner.dart';
 import '../ui/helpers.dart';
 import '../ui/quick_add.dart';
 import '../ui/task_tile.dart';
 import 'home_shell.dart';
+import 'stats_screen.dart';
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key});
@@ -31,7 +33,10 @@ class TodayScreen extends StatelessWidget {
     if (!data.loaded) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final mine = data.myTasks;
+    final plan = data.myDayTasks;
+    final planKeys = {for (final t in plan) AppData.taskKey(t)};
+    // Zadaci iz plana dana se prikazuju samo u planu, ne i u ostalim sekcijama.
+    final mine = data.myTasks.where((t) => !planKeys.contains(AppData.taskKey(t))).toList();
     final overdue = mine.where((t) => TaskLogic.isOverdue(t, now)).toList();
     final today = mine.where((t) => TaskLogic.isDueToday(t, now) && !TaskLogic.isOverdue(t, now)).toList();
     final noDate = mine.where((t) => t.dueDate == null).toList();
@@ -39,7 +44,7 @@ class TodayScreen extends StatelessWidget {
     final doneToday = data.doneToday.length;
     final habits = data.habitsToday;
     final habitsDone = habits.where((h) => HabitLogic.isDone(h, now)).length;
-    final total = overdue.length + today.length + doneToday + habits.length;
+    final total = plan.length + overdue.length + today.length + doneToday + habits.length;
     final done = doneToday + habitsDone;
     final progress = total == 0 ? 0.0 : done / total;
 
@@ -55,75 +60,54 @@ class TodayScreen extends StatelessWidget {
         child: CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 8, 0),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(date[0].toUpperCase() + date.substring(1),
-                          style: tt.labelLarge?.copyWith(color: cs.primary)),
-                      const SizedBox(height: 2),
-                      Text(context.tr(greetKey, {'name': first}), style: tt.headlineMedium),
-                    ]),
-                  ),
+              child: DayHeader(
+                date: date[0].toUpperCase() + date.substring(1),
+                greeting: context.tr(greetKey, {'name': first}),
+                progress: progress,
+                onProgressTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+                progressText: total > 0 && done == total
+                    ? context.tr('allClear')
+                    : context.tr('todayProgress', {'done': '$done', 'total': '$total'}),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const SearchButton(color: Colors.white),
                   if (MediaQuery.sizeOf(context).width < 640) const ProfileButton(),
                 ]),
               ),
             ),
             SliverToBoxAdapter(
-              child: AppCard(
-                margin: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                color: cs.primaryContainer.withValues(alpha: 0.55),
-                child: Row(children: [
-                  ProgressRing(
-                    value: progress,
-                    size: 64,
-                    stroke: 7,
-                    child: Text('${(progress * 100).round()}%',
-                        style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(
-                        total > 0 && done == total
-                            ? context.tr('allClear')
-                            : context.tr('todayProgress', {'done': '$done', 'total': '$total'}),
-                        style: tt.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => showQuickAdd(context),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(children: [
-                            Icon(Icons.add_rounded, size: 18, color: cs.primary),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(context.tr('quickAddHint'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                            ),
-                          ]),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Material(
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(20),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => showQuickAdd(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                      child: Row(children: [
+                        Icon(Icons.add_circle_rounded, color: cs.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(context.tr('quickAddPrompt'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
                         ),
-                      ),
-                    ]),
+                      ]),
+                    ),
                   ),
-                ]),
-              ).animate().fadeIn(duration: 300.ms).scale(begin: const Offset(0.98, 0.98)),
+                ),
+              ),
             ),
             if (habits.isNotEmpty)
               SliverToBoxAdapter(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   SectionHeader(context.tr('habitsToday'), count: habits.length),
                   SizedBox(
-                    height: 92,
+                    // Visina raste s veličinom fonta, da dva reda naziva stanu.
+                    height: 40 + 64 * MediaQuery.textScalerOf(context).scale(14) / 14,
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -134,6 +118,39 @@ class TodayScreen extends StatelessWidget {
               ),
             SliverList(
               delegate: SliverChildListDelegate([
+                if (plan.isNotEmpty) ...[
+                  SectionHeader(
+                    context.tr('myDay'),
+                    count: plan.length,
+                    color: cs.primary,
+                    trailing: TextButton(onPressed: () => showDayPlanner(context), child: Text(context.tr('planEdit'))),
+                  ),
+                  for (final t in plan)
+                    TaskTile(task: t, space: data.spaceById(t.spaceId), showSpace: true, index: i++),
+                ] else if (mine.length >= 3)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                    child: Material(
+                      color: cs.primaryContainer,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+                        child: Row(children: [
+                          Icon(Icons.wb_twilight_rounded, color: cs.primary),
+                          const SizedBox(width: 14),
+                          Expanded(child: Text(context.tr('planPrompt'), style: tt.bodyMedium)),
+                          const SizedBox(width: 8),
+                          FilledButton(onPressed: () => showDayPlanner(context), child: Text(context.tr('planStart'))),
+                        ]),
+                      ),
+                    ),
+                  ),
+                if (plan.isNotEmpty && mine.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                    child: Text(context.tr('otherTasks'),
+                        style: tt.labelLarge?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
                 ...section(context.tr('overdue'), overdue, color: cs.error),
                 ...section(context.tr('dueToday'), today, color: cs.primary),
                 ...section(context.tr('noDate'), noDate),
@@ -146,7 +163,7 @@ class TodayScreen extends StatelessWidget {
                   for (final t in waiting)
                     TaskTile(task: t, space: data.spaceById(t.spaceId), showSpace: true, index: i++),
                 ],
-                if (overdue.isEmpty && today.isEmpty && noDate.isEmpty && waiting.isEmpty)
+                if (plan.isEmpty && overdue.isEmpty && today.isEmpty && noDate.isEmpty && waiting.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 24),
                     child: EmptyState(icon: Icons.wb_sunny_outlined, text: context.tr('todayEmpty')),
@@ -184,7 +201,7 @@ class _HabitChip extends StatelessWidget {
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
-          width: 112,
+          width: 124,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: done ? color : cs.surfaceContainerLow,
@@ -204,7 +221,7 @@ class _HabitChip extends StatelessWidget {
             ]),
             const Spacer(),
             Text(habit.name,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(color: done ? Colors.white : null)),
           ]),

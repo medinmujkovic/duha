@@ -5,29 +5,36 @@ Besplatna aplikacija za zadatke, navike, projekte i timove. Jedan Flutter kod za
 ## Šta aplikacija radi
 
 **Svakodnevno**
-* **Danas:** pozdrav, krug dnevnog napretka, navike za danas, zakašnjeli zadaci, zadaci za danas i zadaci bez roka.
-* **Brzi unos jednom rečenicom:** "sutra 9h sastanak #posao !visok" sam prepozna datum, vrijeme, oznaku i prioritet. Radi na bosanskom i engleskom (danas, sutra, prekosutra, u petak, za 3 dana, 25.12., 14:30, svaki dan, @član...).
-* **Kalendar:** mjesečni prikaz s oznakama po danima i pregled narednih 14 dana.
+* **Danas:** zaglavlje s pozdravom i suncem koje prelazi luk dana, napredak za danas, navike, zakašnjeli zadaci, zadaci za danas i bez roka. Dodir na krug napretka otvara statistiku.
+* **Plan dana:** ujutro izaberete zadatke koje danas zaista radite; oni idu na vrh, ostalo ostaje ispod.
+* **Brzi unos jednom rečenicom:** "sutra 9h sastanak #posao !visok" sam prepozna datum, vrijeme, oznaku i prioritet, na bosanskom i engleskom (danas, sutra, u petak, za 3 dana, 25.12., 14:30, svaki dan, svaki radni dan, svakih 3 dana, svake srijede i petka, @član...).
+* **Prevlačenje zadatka:** udesno je urađen, ulijevo ide za sutra (uz "Poništi").
+* **Fokus režim (Pomodoro):** 25 minuta rada i 5 minuta pauze, minute se bilježe na zadatak.
+* **Pretraga svega:** zadaci, projekti, ciljevi, navike i poruke iz grupa (Ctrl+K na računaru).
+* **Kalendar:** sedmica ili cijeli mjesec, a ispod lista po danima.
+* **Statistika:** završeno po danima, sedmica prema prošloj, niz dana, vrijeme fokusa, uspješnost navika.
 * **Podsjetnici** na telefonu za rokove i navike (bez servera).
 
 **Navike**
-* Raspored po danima u sedmici, niz uzastopnih dana, najduži niz, uspješnost u posljednjih 30 dana, mapa ispunjenosti za 20 sedmica i dnevni podsjetnik.
+* Raspored po danima u sedmici, niz uzastopnih dana, najduži niz, uspješnost u posljednjih 30 dana, mapa ispunjenosti i dnevni podsjetnik.
 
 **Projekti i timovi**
-* **Lični prostor i grupe.** Grupi se pridružuje kodom od 6 znakova. Uloge: vlasnik, administrator, član.
-* **Lični i zajednički projekti** s napretkom, listom i tablom (Kanban, prevlačenje karticom).
-* **Tri vrste zadataka:** lični; **zajednički s dijelovima** (svaki član označi svoj dio, a zadatak se **sam zatvara** kad zadnji završi, uz konfete); **za bilo koga** (zatvara ga prvi koji uradi).
-* Rok, prioritet, oznake, kontrolna lista, linkovi, komentari, ponavljanje (dnevno, sedmično, mjesečno).
+* **Lični prostor i grupe.** Grupi se pridružuje kodom od 6 znakova, koji se šalje preko Vibera, WhatsAppa ili e-maila. Uloge: vlasnik, administrator, član.
+* **Kontakti:** svi s kojima ste u nekoj grupi; jednim dodirom ih dodate u drugu grupu ili napravite prostor u dvoje.
+* **Lični i zajednički projekti** s napretkom, listom i tablom (Kanban), te **šabloni projekata** (gotovi i vlastiti).
+* **Tri vrste zadataka:** jedna osoba; **svako mora uraditi** (svaki član označi svoj dio, a zadatak se **sam zatvara** kad zadnji završi); **dovoljno je jedan** (zatvara ga prvi koji uradi).
+* Rok, prioritet, oznake, kontrolna lista, linkovi, komentari, ponavljanje (dnevno, radnim danima, sedmično, izabrani dani, svakih N dana, mjesečno).
 * **Sprintovi:** početak i kraj, cilj sprinta, dodavanje iz backloga, grafikon napretka (burndown), zatvaranje sprinta s prebacivanjem nedovršenih zadataka.
-* **Chat** grupe i svakog zajedničkog projekta, **@spominjanje** člana (spomenuti dobija obavještenje u aplikaciji), aktivnost grupe.
+* **Chat** grupe i svakog zajedničkog projekta: **@spominjanje**, reakcije, odgovor na poruku (i prevlačenjem), oznaka novih poruka.
 
 **Ciljevi**
 * Dugoročni ciljevi s ciljnim datumom, ključnim koracima i vezom na projekte i navike. Napredak se računa sam.
 
 **Izgled i rad**
-* Čist dizajn (font Inter), svijetla i tamna tema, izbor boje aplikacije, fine animacije.
-* Prilagođen ekranu: donji meni na telefonu, bočni meni na tabletu i računaru.
-* Prečice na računaru: Ctrl+N novi zadatak, Ctrl+K brzi unos, Alt+1 do 5 prelaz između ekrana.
+* Četiri teme boja (Tirkiz, Šljiva, Ponoć, Zora), svaka u svijetloj i tamnoj varijanti.
+* Fontovi Bricolage Grotesque (naslovi) i Inter (tekst); animacije koje prate radnje (prelazi između ekrana, kvačica, vibracija).
+* Prilagođen ekranu: plutajući donji meni na telefonu, bočni meni na tabletu i računaru.
+* Prečice na računaru: Ctrl+N brzi unos, Ctrl+Shift+N novi zadatak, Ctrl+K pretraga, Alt+1 do 5 prelaz između ekrana.
 * Rad bez interneta: promjene se sinhronizuju kad se veza vrati.
 * Bosanski i engleski.
 
@@ -130,9 +137,10 @@ GitHub izrada koristi Flutter 3.50.4.
 
 ## Testovi
 
-* `test/`: 44 testa: pravila zadataka, brzi unos, navike, sprintovi, ciljevi, baza (na lažnoj Firestore bazi) i stvarni ekrani (dodavanje zadatka, zajednički zadatak, navika, chat, svi ekrani na telefonu i računaru, svijetlo i tamno).
-* `rules_test/`: 37 provjera sigurnosnih pravila na Firestore emulatoru (ko smije čitati i mijenjati šta).
-* `screenshots_test/`: snimci ekrana za vizuelni pregled (`flutter test --update-goldens screenshots_test/screens_test.dart`).
+* `test/`: 58 testova: pravila zadataka, teme boja, luk dana, brzi unos, navike, sprintovi, ciljevi, baza (na lažnoj Firestore bazi), poruke grešaka pri prijavi i stvarni ekrani (dodavanje zadatka, zajednički zadatak, navika, chat, kalendar, svi ekrani na telefonu i računaru, svijetlo i tamno).
+* `rules_test/`: 43 provjere sigurnosnih pravila na Firestore emulatoru (ko smije čitati i mijenjati šta).
+* `tool/e2e/`: stvarni kod aplikacije za podatke na Firebase emulatorima, u pregledniku: prva prijava, projekat, zadatak, navika, cilj, šablon, fokus, plan dana, nova grupa, pridruživanje drugog člana, reakcije i odgovori u chatu. Pada ako se nešto ne sačuva ili ne pojavi (vidi `tool/e2e/README.md`).
+* `screenshots_test/`: snimci ekrana za vizuelni pregled (`flutter test --update-goldens screenshots_test/screens_test.dart`), uključujući uski telefon, oba jezika i veći font.
 
 ## Struktura koda
 
@@ -153,4 +161,6 @@ firebase.json                   objava pravila i web verzije
 
 ## Licence
 
-Font **Inter** (Rasmus Andersson) je pod licencom SIL Open Font License 1.1 ([`assets/fonts/Inter-LICENSE.txt`](assets/fonts/Inter-LICENSE.txt)), koja dozvoljava ugradnju u aplikaciju.
+Fontovi **Inter** (Rasmus Andersson) i **Bricolage Grotesque** (The Bricolage Grotesque Project Authors) su pod licencom SIL Open Font License 1.1 ([`assets/fonts/Inter-LICENSE.txt`](assets/fonts/Inter-LICENSE.txt), [`assets/fonts/OFL-BricolageGrotesque.txt`](assets/fonts/OFL-BricolageGrotesque.txt)), koja dozvoljava ugradnju u aplikaciju. Iz promjenljivog fonta Bricolage Grotesque napravljene su tri fiksne debljine (600, 700, 800).
+
+Ikona aplikacije je vlastiti dizajn (izlazeće sunce iznad kvačice); pravi je skripta [`tool/make_icon.py`](tool/make_icon.py).

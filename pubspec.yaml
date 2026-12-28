@@ -34,6 +34,7 @@ dependencies:
   material_ui: ^1.14.0
   cupertino_ui: ^1.1.8
   flutter_timezone: ^5.1.1
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -44,6 +45,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon/icon.png
   fonts:
     - family: Inter
       fonts:
@@ -56,6 +59,14 @@ flutter:
           weight: 700
         - asset: assets/fonts/Inter-ExtraBold.ttf
           weight: 800
+    - family: Bricolage
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/BricolageGrotesque-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/BricolageGrotesque-ExtraBold.ttf
+          weight: 800
 
 # Ikone aplikacije: dart run flutter_launcher_icons
 flutter_launcher_icons:
@@ -64,14 +75,14 @@ flutter_launcher_icons:
   image_path: assets/icon/icon.png
   image_path_ios: assets/icon/icon_square.png
   remove_alpha_ios: true
-  adaptive_icon_background: "#0E7C66"
+  adaptive_icon_background: assets/icon/background.png
   adaptive_icon_foreground: assets/icon/foreground.png
   min_sdk_android: 24
   web:
     generate: true
     image_path: assets/icon/icon.png
-    background_color: "#0E7C66"
-    theme_color: "#0E7C66"
+    background_color: "#0B5F58"
+    theme_color: "#0B5F58"
   macos:
     generate: true
     image_path: assets/icon/icon.png

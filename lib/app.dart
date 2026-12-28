@@ -11,6 +11,7 @@ import 'services/app_data.dart';
 import 'services/auth_service.dart';
 import 'services/repository.dart';
 import 'services/settings_controller.dart';
+import 'ui/helpers.dart';
 import 'ui/theme.dart';
 
 /// Ključ za poruke koje nisu vezane za jedan ekran (npr. odbijen upis).
@@ -34,8 +35,8 @@ class DuhaApp extends StatelessWidget {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        theme: AppTheme.build(Brightness.light, s.accent),
-        darkTheme: AppTheme.build(Brightness.dark, s.accent),
+        theme: AppTheme.build(Brightness.light, s.palette),
+        darkTheme: AppTheme.build(Brightness.dark, s.palette),
         themeMode: s.themeMode,
         builder: builder,
         home: home,
@@ -159,13 +160,17 @@ class _SignedIn extends StatefulWidget {
 }
 
 class _SignedInState extends State<_SignedIn> {
-  late final Future<void> _ready;
+  late Future<void> _ready;
 
   @override
   void initState() {
     super.initState();
+    _ready = _setup();
+  }
+
+  Future<void> _setup() {
     final data = context.read<AppData>();
-    _ready = data.repo.ensureUser(
+    return data.repo.ensureUser(
       uid: widget.user.uid,
       email: widget.user.email,
       name: data.displayName,
@@ -181,8 +186,21 @@ class _SignedInState extends State<_SignedIn> {
         if (snap.connectionState != ConnectionState.done) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
-        // Greška ovdje najčešće znači da nema interneta pri prvoj prijavi;
-        // aplikacija nastavlja, a prostor se pravi pri sljedećem pokretanju.
+        // Bez ličnog prostora ništa se ne može sačuvati, pa grešku prikažemo
+        // umjesto da aplikacija radi naizgled normalno, a ništa ne pamti.
+        if (snap.hasError) {
+          return Scaffold(
+            body: EmptyState(
+              icon: Icons.cloud_off_rounded,
+              text: '${context.tr('setupFailed')}\n\n${friendlyError(context.lang, snap.error!)}',
+              action: FilledButton.icon(
+                onPressed: () => setState(() => _ready = _setup()),
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(context.tr('retry')),
+              ),
+            ),
+          );
+        }
         return const HomeShell();
       },
     );

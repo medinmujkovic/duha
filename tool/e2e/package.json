@@ -1,0 +1,14 @@
+{
+  "name": "duha-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Provjera podatkovnog sloja aplikacije Duha na Firebase emulatorima",
+  "scripts": {
+    "test": "firebase emulators:exec --only auth,firestore --project duha-e2e \"node run.mjs web\""
+  },
+  "devDependencies": {
+    "firebase": "13.4.0",
+    "firebase-tools": "^14.27.0",
+    "puppeteer-core": "^24.0.0"
+  }
+}

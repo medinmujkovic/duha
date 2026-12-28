@@ -50,3 +50,7 @@ screenshots_test/shots/
 rules_test/node_modules/
 rules_test/*.log
 .firebase/
+tool/e2e/node_modules/
+tool/e2e/web/
+tool/e2e/firestore.rules
+tool/e2e/*.log

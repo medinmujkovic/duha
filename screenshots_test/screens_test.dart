@@ -6,9 +6,19 @@ import 'package:duha_app/logic/habit_logic.dart';
 import 'package:duha_app/models/habit.dart';
 import 'package:duha_app/models/sprint.dart';
 import 'package:duha_app/models/task.dart';
+import 'package:duha_app/screens/auth_screen.dart';
+import 'package:duha_app/screens/contacts_screen.dart';
+import 'package:duha_app/screens/focus_screen.dart';
 import 'package:duha_app/screens/goals_screen.dart';
+import 'package:duha_app/screens/search_screen.dart';
+import 'package:duha_app/screens/stats_screen.dart';
+import 'package:duha_app/screens/templates_screen.dart';
+import 'package:duha_app/ui/day_arc.dart';
+import 'package:duha_app/screens/settings_screen.dart';
 import 'package:duha_app/screens/space_screen.dart';
 import 'package:duha_app/screens/sprint_screen.dart';
+import 'package:duha_app/screens/task_detail_screen.dart';
+import 'package:duha_app/screens/task_editor_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -27,6 +37,9 @@ Future<void> loadFonts() async {
 
   await load('Inter', [
     for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) 'assets/fonts/Inter-$w.ttf',
+  ]);
+  await load('Bricolage', [
+    for (final w in ['SemiBold', 'Bold', 'ExtraBold']) 'assets/fonts/BricolageGrotesque-$w.ttf',
   ]);
   final exe = Platform.resolvedExecutable;
   final root = Platform.environment['FLUTTER_ROOT'] ??
@@ -68,6 +81,8 @@ Future<String> seed(Harness h) async {
   ]) {
     await h.db.collection('spaces').doc(sid).collection('messages').add({
       'authorId': who, 'authorName': name, 'text': text, 'mentions': <String>[], 'createdAt': now.subtract(Duration(minutes: m * 7)),
+      if (who == 'c') 'reactions': {'👍': ['a', 'b'], '✅': ['a']},
+      if (who == 'a') 'replyTo': {'id': 'x', 'author': 'Emir Delić', 'text': 'I ja, ostala je samo uvodna strana 🙂'},
     });
   }
 
@@ -100,27 +115,98 @@ Future<void> settle(WidgetTester t) async {
 
 void main() {
   setUpAll(() async {
+    final n = DateTime.now();
+    DayHeader.debugClock = () => DateTime(n.year, n.month, n.day, 10, 40);
     await initializeDateFormatting();
     await loadFonts();
   });
 
   Future<void> shot(WidgetTester t, String name, {Size size = const Size(390, 844), ThemeMode theme = ThemeMode.light,
-      Widget Function(String sid)? home, String? tab}) async {
+      Widget Function(String sid)? home, String? tab, String lang = 'bs', double keyboard = 0,
+      Future<void> Function(WidgetTester t)? then, bool seedData = true, double textScale = 1,
+      String palette = 'tirkiz'}) async {
     t.view.physicalSize = size * 2.5;
     t.view.devicePixelRatio = 2.5;
-    final h = await Harness.create(theme: theme);
-    final sid = await seed(h);
+    t.platformDispatcher.textScaleFactorTestValue = textScale;
+    final h = await Harness.create(theme: theme, lang: lang, palette: palette);
+    final sid = seedData ? await seed(h) : 'p_a';
     await t.pumpWidget(home == null ? h.app() : h.app(home: home(sid)));
     await settle(t);
     if (tab != null) {
       await t.tap(find.text(tab).last);
       await settle(t);
     }
+    if (then != null) {
+      await then(t);
+      await settle(t);
+    }
+    if (keyboard > 0) {
+      t.view.viewInsets = FakeViewPadding(bottom: keyboard * 2.5);
+      await settle(t);
+    }
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
     await t.pumpWidget(const SizedBox());
     await t.pump();
     t.view.reset();
+    t.platformDispatcher.clearTextScaleFactorTestValue();
   }
+
+  // Sve teme boja, svijetlo i tamno.
+  for (final p in ['tirkiz', 'sljiva', 'ponoc', 'zora']) {
+    for (final m in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('t $p ${m.name}', (t) => shot(t, 't_${p}_${m.name}', size: const Size(390, 844), theme: m, palette: p));
+    }
+  }
+
+  // Pregled problema s Androida: uži ekran, oba jezika, tastatura.
+  const phone = Size(360, 760);
+  for (final lang in ['bs', 'en']) {
+    final tabs = lang == 'bs'
+        ? ['Danas', 'Kalendar', 'Navike', 'Projekti', 'Ciljevi']
+        : ['Today', 'Calendar', 'Habits', 'Projects', 'Goals'];
+    for (var i = 0; i < tabs.length; i++) {
+      testWidgets('r $lang $i', (t) => shot(t, 'r_${lang}_${i}_${tabs[i]}', size: phone, lang: lang,
+          tab: i == 0 ? null : tabs[i]));
+    }
+    testWidgets('r $lang prazno navike', (t) => shot(t, 'r_${lang}_prazno_navike', size: phone, lang: lang,
+        tab: tabs[2], seedData: false));
+    testWidgets('r $lang prazno ciljevi', (t) => shot(t, 'r_${lang}_prazno_ciljevi', size: phone, lang: lang,
+        tab: tabs[4], seedData: false));
+    testWidgets('r $lang projekat tastatura', (t) => shot(t, 'r_${lang}_projekat_tastatura', size: phone,
+        lang: lang, tab: tabs[3], keyboard: 290, then: (t) async {
+          await t.tap(find.text(lang == 'bs' ? 'Novi projekat' : 'New project').first);
+        }));
+    for (var i = 0; i < tabs.length; i++) {
+      testWidgets('s $lang $i', (t) => shot(t, 's_${lang}_${i}_${tabs[i]}', size: phone, lang: lang,
+          textScale: 1.3, tab: i == 0 ? null : tabs[i]));
+    }
+    testWidgets('s $lang postavke', (t) => shot(t, 's_${lang}_postavke', size: phone, lang: lang,
+        textScale: 1.3, home: (_) => const SettingsScreen()));
+    testWidgets('s $lang grupa', (t) => shot(t, 's_${lang}_grupa', size: phone, lang: lang,
+        textScale: 1.3, home: (sid) => SpaceScreen(spaceId: sid)));
+    testWidgets('r $lang zadatak grupa', (t) => shot(t, 'r_${lang}_zadatak_grupa', size: const Size(360, 1500),
+        lang: lang, home: (sid) => TaskEditorScreen(spaceId: sid)));
+    testWidgets('r $lang kalendar mjesec', (t) => shot(t, 'r_${lang}_kalendar_mjesec', size: phone, lang: lang,
+        tab: tabs[1], then: (t) async => t.tap(find.byTooltip(lang == 'bs' ? 'Prikaži cijeli mjesec' : 'Show whole month'))));
+    testWidgets('r $lang detalj', (t) => shot(t, 'r_${lang}_detalj', size: phone, lang: lang,
+        home: (sid) => TaskDetailScreen(spaceId: sid, taskId: 's1')));
+    testWidgets('r $lang postavke', (t) => shot(t, 'r_${lang}_postavke', size: phone, lang: lang,
+        home: (_) => const SettingsScreen()));
+  }
+
+  // Nove funkcije.
+  testWidgets('n pretraga', (t) => shot(t, 'n_pretraga', size: const Size(390, 844), home: (_) => const SearchScreen(),
+      then: (t) async => t.enterText(find.byType(TextField), 'izvje')));
+  testWidgets('n fokus', (t) => shot(t, 'n_fokus', size: const Size(390, 844),
+      home: (sid) => FocusScreen(task: TaskItem(id: 's1', spaceId: sid, title: 'Godišnji izvještaj laboratorije', createdBy: 'a', focusMinutes: 50))));
+  testWidgets('n statistika', (t) => shot(t, 'n_statistika', size: const Size(390, 844), home: (_) => const StatsScreen()));
+  testWidgets('n kontakti', (t) => shot(t, 'n_kontakti', size: const Size(390, 844), home: (_) => const ContactsScreen()));
+  testWidgets('n sabloni', (t) => shot(t, 'n_sabloni', size: const Size(390, 844), home: (_) => const TemplatesScreen()));
+  testWidgets('n prijava', (t) => shot(t, 'n_prijava', size: const Size(390, 844), home: (_) => const AuthScreen(), seedData: false));
+  testWidgets('n plan', (t) => shot(t, 'n_plan', size: const Size(390, 844),
+      then: (t) async => t.tap(find.text('Isplaniraj'))));
+  testWidgets('n chat', (t) => shot(t, 'n_chat', size: const Size(390, 844),
+      home: (sid) => SpaceScreen(spaceId: sid, initialTab: 'chat')));
 
   testWidgets('danas', (t) => shot(t, '01_danas'));
   testWidgets('danas tamno', (t) => shot(t, '02_danas_tamno', theme: ThemeMode.dark));

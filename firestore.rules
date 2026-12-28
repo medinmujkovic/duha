@@ -27,6 +27,11 @@ service cloud.firestore {
     // ---------- Korisnici ----------
     match /users/{userId} {
       allow read, write: if signedIn() && me() == userId;
+
+      // Vlastiti šabloni projekata.
+      match /templates/{templateId} {
+        allow read, write: if signedIn() && me() == userId;
+      }
     }
 
     // ---------- Kodovi za pozivnice ----------
@@ -126,6 +131,8 @@ service cloud.firestore {
             && request.resource.data.text is string
             && request.resource.data.text.size() > 0
             && request.resource.data.text.size() <= 4000;
+          // Reakcije smije mijenjati svaki član, ali ništa drugo u poruci.
+          allow update: if isMember(spaceId) && changed().hasOnly(['reactions']);
           allow delete: if isMember(spaceId)
             && (resource.data.authorId == me() || isManager(spaceId));
         }
@@ -143,7 +150,7 @@ service cloud.firestore {
             || r.assigneeIds.size() == 0;
           return canAct
             && changed().hasOnly(['parts', 'status', 'completedAt', 'completedBy',
-                                  'updatedAt', 'checklist', 'commentCount'])
+                                  'updatedAt', 'checklist', 'commentCount', 'focusMinutes'])
             && (!('parts' in changed())
                 || n.parts.diff(r.parts).affectedKeys().hasOnly([me()]));
         }
@@ -231,6 +238,7 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 4000;
+        allow update: if isMember(spaceId) && changed().hasOnly(['reactions']);
         allow delete: if isMember(spaceId)
           && (resource.data.authorId == me() || isManager(spaceId));
       }

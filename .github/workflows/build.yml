@@ -47,9 +47,37 @@ jobs:
           npm install --no-audit --no-fund
           npm test
 
+  e2e:
+    name: Podaci na emulatorima
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Izrada testne web verzije
+        run: |
+          flutter pub get
+          flutter build web -t tool/e2e/e2e_main.dart --debug --no-web-resources-cdn -o tool/e2e/web
+          cp firestore.rules tool/e2e/
+      - name: Kreiranje, prikaz i pridruživanje na emulatorima
+        working-directory: tool/e2e
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
   android:
     name: Android (APK i Play paket)
-    needs: [test, rules]
+    needs: [test, rules, e2e]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -93,7 +121,7 @@ jobs:
 
   web:
     name: Web (PWA)
-    needs: [test, rules]
+    needs: [test, rules, e2e]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

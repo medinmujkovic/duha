@@ -5,6 +5,7 @@ import '../l10n/strings.dart';
 import '../models/sprint.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
+import '../ui/habit_widgets.dart';
 import '../ui/helpers.dart';
 
 /// Pravljenje novog ili uređivanje postojećeg zadatka.
@@ -35,6 +36,8 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
   bool _hasTime = false;
   int _priority = 1;
   Recurrence _recurrence = Recurrence.none;
+  int _every = 2;
+  List<int> _repeatDays = const [];
   List<ChecklistItem> _checklist = [];
   List<TaskLink> _links = [];
 
@@ -58,6 +61,8 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
       _hasTime = t.hasDueTime;
       _priority = t.priority;
       _recurrence = t.recurrence;
+      _every = t.repeatEvery < 2 ? 2 : t.repeatEvery;
+      _repeatDays = [...t.repeatDays];
       _checklist = [...t.checklist];
       _links = [...t.links];
     } else {
@@ -185,6 +190,8 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
       checklist: _checklist,
       links: _links,
       recurrence: _due == null ? Recurrence.none : _recurrence,
+      repeatEvery: _recurrence == Recurrence.interval ? _every : 1,
+      repeatDays: _recurrence == Recurrence.days ? ([..._repeatDays]..sort()) : const [],
     );
 
     if (_editing) {
@@ -280,24 +287,8 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
                   onChanged: (v) => setState(() => _sprintId = v),
                 ),
                 if (isGroup) ...[
-                  SectionHeader(context.tr('type')),
-                  RadioGroup<TaskType>(
-                    groupValue: _type,
-                    onChanged: (v) => setState(() => _type = v ?? TaskType.single),
-                    child: Column(children: [
-                      for (final t in TaskType.values)
-                        RadioListTile<TaskType>(
-                          value: t,
-                          title: Text(typeLabel(context, t)),
-                          subtitle: Text(context.tr(switch (t) {
-                            TaskType.single => 'typeSingleHint',
-                            TaskType.shared => 'typeSharedHint',
-                            TaskType.anyone => 'typeAnyoneHint',
-                          })),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                    ]),
-                  ),
+                  SectionHeader(context.tr('typeQuestion')),
+                  _TypePicker(value: _type, onChanged: (v) => setState(() => _type = v)),
                   SectionHeader(context.tr('assignees')),
                   Wrap(spacing: 8, runSpacing: 6, children: [
                     for (final id in space.memberIds)
@@ -340,26 +331,76 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
                     for (final r in Recurrence.values)
                       ChoiceChip(
                         avatar: r == Recurrence.none ? null : const Icon(Icons.repeat_rounded, size: 16),
-                        label: Text(recurrenceLabel(context, r)),
+                        label: Text(switch (r) {
+                          Recurrence.days => context.tr('repeatChooseDays'),
+                          Recurrence.interval => context.tr('repeatInterval'),
+                          _ => recurrenceLabel(context, r),
+                        }),
                         selected: _recurrence == r,
-                        onSelected: (_) => setState(() => _recurrence = r),
+                        onSelected: (_) => setState(() {
+                          _recurrence = r;
+                          if (r == Recurrence.days && _repeatDays.isEmpty) _repeatDays = [_due!.weekday];
+                        }),
                       ),
                   ]),
+                  // Dodatni izbor za "izabrane dane" i "svakih N dana".
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topLeft,
+                    child: switch (_recurrence) {
+                      Recurrence.days => Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Wrap(spacing: 6, runSpacing: 6, children: [
+                            for (var d = 1; d <= 7; d++)
+                              FilterChip(
+                                showCheckmark: false,
+                                label: Text(context.tr(weekdayKeys[d - 1])),
+                                selected: _repeatDays.contains(d),
+                                onSelected: (sel) => setState(() {
+                                  final next = {..._repeatDays};
+                                  sel ? next.add(d) : next.remove(d);
+                                  if (next.isNotEmpty) _repeatDays = next.toList()..sort();
+                                }),
+                              ),
+                          ]),
+                        ),
+                      Recurrence.interval => Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Row(children: [
+                            Text(context.tr('repeatDaysCount')),
+                            const Spacer(),
+                            IconButton.filledTonal(
+                              onPressed: _every > 2 ? () => setState(() => _every--) : null,
+                              icon: const Icon(Icons.remove_rounded),
+                            ),
+                            SizedBox(
+                              width: 44,
+                              child: Text('$_every',
+                                  textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+                            ),
+                            IconButton.filledTonal(
+                              onPressed: _every < 60 ? () => setState(() => _every++) : null,
+                              icon: const Icon(Icons.add_rounded),
+                            ),
+                          ]),
+                        ),
+                      _ => const SizedBox(width: double.infinity),
+                    },
+                  ),
                 ],
                 SectionHeader(context.tr('priority')),
-                SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (var p = 0; p < 4; p++)
-                      ButtonSegment(
-                        value: p,
-                        icon: Icon(Icons.flag_rounded, size: 16, color: priorityColor(p, Theme.of(context).colorScheme)),
-                        label: Text(priorityLabel(context, p)),
-                      ),
-                  ],
-                  selected: {_priority},
-                  onSelectionChanged: (v) => setState(() => _priority = v.first),
-                ),
+                // Čipovi umjesto segmenata: natpisi se ne lome ni na uskom ekranu.
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  for (var p = 0; p < 4; p++)
+                    ChoiceChip(
+                      avatar: Icon(Icons.flag_rounded, size: 16, color: priorityColor(p, Theme.of(context).colorScheme)),
+                      label: Text(priorityLabel(context, p)),
+                      selected: _priority == p,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _priority = p),
+                    ),
+                ]),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _tags,
@@ -454,5 +495,69 @@ class _SprintPickerState extends State<_SprintPicker> {
         ]);
       },
     );
+  }
+}
+
+/// Tri jasne mogućnosti za zadatak u grupi, s ikonom i objašnjenjem.
+class _TypePicker extends StatelessWidget {
+  const _TypePicker({required this.value, required this.onChanged});
+
+  final TaskType value;
+  final ValueChanged<TaskType> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Column(children: [
+      for (final t in TaskType.values)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: t == value ? cs.primaryContainer : cs.surfaceContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: t == value ? cs.primary : Colors.transparent, width: 1.5),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => onChanged(t),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(children: [
+                  Icon(
+                    switch (t) {
+                      TaskType.single => Icons.person_rounded,
+                      TaskType.shared => Icons.diversity_3_rounded,
+                      TaskType.anyone => Icons.front_hand_rounded,
+                    },
+                    color: t == value ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(typeLabel(context, t), style: tt.titleSmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        context.tr(switch (t) {
+                          TaskType.single => 'typeSingleHint',
+                          TaskType.shared => 'typeSharedHint',
+                          TaskType.anyone => 'typeAnyoneHint',
+                        }),
+                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ]),
+                  ),
+                  AnimatedOpacity(
+                    opacity: t == value ? 1 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Icon(Icons.check_circle_rounded, color: cs.primary),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+    ]);
   }
 }

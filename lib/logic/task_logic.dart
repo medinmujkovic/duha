@@ -76,12 +76,27 @@ class TaskLogic {
   }
 
   /// Sljedeći rok za ponavljajući zadatak.
-  static DateTime nextDueDate(DateTime due, Recurrence r) {
+  static DateTime nextDueDate(DateTime due, Recurrence r, {int every = 1, List<int> days = const []}) {
+    DateTime plus(int n) => DateTime(due.year, due.month, due.day + n, due.hour, due.minute);
     switch (r) {
       case Recurrence.none:
         return due;
       case Recurrence.daily:
-        return DateTime(due.year, due.month, due.day + 1, due.hour, due.minute);
+        return plus(1);
+      case Recurrence.interval:
+        return plus(every < 1 ? 1 : every);
+      case Recurrence.weekdays:
+        var n = 1;
+        while (plus(n).weekday > DateTime.friday) {
+          n++;
+        }
+        return plus(n);
+      case Recurrence.days:
+        if (days.isEmpty) return plus(7);
+        for (var n = 1; n <= 7; n++) {
+          if (days.contains(plus(n).weekday)) return plus(n);
+        }
+        return plus(7);
       case Recurrence.weekly:
         return DateTime(due.year, due.month, due.day + 7, due.hour, due.minute);
       case Recurrence.monthly:
@@ -105,11 +120,12 @@ class TaskLogic {
   static TaskItem? nextOccurrence(TaskItem t, DateTime now) {
     if (t.recurrence == Recurrence.none) return null;
     final base = t.dueDate ?? DateTime(now.year, now.month, now.day, 9);
-    var nextDue = nextDueDate(base, t.recurrence);
+    DateTime step(DateTime d) => nextDueDate(d, t.recurrence, every: t.repeatEvery, days: t.repeatDays);
+    var nextDue = step(base);
     // Ako je zadatak dugo kasnio, preskoči termine koji su već prošli.
     var guard = 0;
     while (nextDue.isBefore(DateTime(now.year, now.month, now.day)) && guard < 400) {
-      nextDue = nextDueDate(nextDue, t.recurrence);
+      nextDue = step(nextDue);
       guard++;
     }
     final rootId = t.id.replaceAll(_recurSuffix, '');

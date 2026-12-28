@@ -17,6 +17,10 @@ class Space {
   final int colorValue;
   final DateTime? createdAt;
 
+  /// Server je potvrdio prostor. Novi prostor je prvo samo lokalno, pa se
+  /// njegovi zadaci i projekti prate tek kad postoji i na serveru.
+  final bool synced;
+
   const Space({
     required this.id,
     required this.name,
@@ -28,6 +32,7 @@ class Space {
     this.inviteCode,
     this.colorValue = 0xFF00897B,
     this.createdAt,
+    this.synced = true,
   });
 
   bool get isPersonal => type == SpaceType.personal;
@@ -61,6 +66,7 @@ class Space {
       inviteCode: d['inviteCode'] as String?,
       colorValue: (d['color'] as num?)?.toInt() ?? 0xFF00897B,
       createdAt: createdAt is Timestamp ? createdAt.toDate() : null,
+      synced: !doc.metadata.hasPendingWrites,
     );
   }
 }

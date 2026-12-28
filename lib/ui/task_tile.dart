@@ -1,4 +1,4 @@
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,9 +11,12 @@ import '../services/app_data.dart';
 import 'check_button.dart';
 import 'confetti.dart';
 import 'helpers.dart';
+import 'palette.dart';
 
-/// Kartica zadatka u listama.
-class TaskTile extends StatelessWidget {
+/// Red zadatka u listama: kvačica, naslov i jedan red podataka.
+///
+/// Prevlačenje udesno završava zadatak, ulijevo ga pomjera za sutra.
+class TaskTile extends StatefulWidget {
   const TaskTile({
     super.key,
     required this.task,
@@ -28,7 +31,7 @@ class TaskTile extends StatelessWidget {
   final bool showSpace;
   final bool showProject;
 
-  /// Redni broj u listi, za postepeno pojavljivanje.
+  /// Redni broj u listi (zadržano radi postojećih poziva).
   final int index;
 
   /// Označavanje (ili poništavanje) zadatka, odnosno vlastitog dijela.
@@ -50,7 +53,7 @@ class TaskTile extends StatelessWidget {
               ? context.tr('completedAuto')
               : '${context.tr('statusDone')}: ${task.title}',
           action: SnackBarAction(
-            label: context.tr('reopen'),
+            label: context.tr('undo'),
             onPressed: () => data.repo.toggle(next, data.uid, data.displayName, false),
           ),
         );
@@ -65,159 +68,229 @@ class TaskTile extends StatelessWidget {
       );
 
   @override
+  State<TaskTile> createState() => _TaskTileState();
+}
+
+class _TaskTileState extends State<TaskTile> {
+  /// Kvačica je već označena, a upis čeka kraj animacije.
+  bool _pending = false;
+
+  TaskItem get task => widget.task;
+
+  bool _checked(String uid) =>
+      task.type == TaskType.shared ? task.parts[uid]?.done == true : task.isDone;
+
+  void _tap() {
+    final data = context.read<AppData>();
+    if (_checked(data.uid) || !TaskLogic.canToggle(task, data.uid)) {
+      TaskTile.toggle(context, task);
+      return;
+    }
+    // Prvo se vidi kvačica i precrtan naslov, pa zadatak nestaje iz liste.
+    setState(() => _pending = true);
+    HapticFeedback.mediumImpact();
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      TaskTile.toggle(context, task);
+      if (mounted) setState(() => _pending = false);
+    });
+  }
+
+  bool get _canPostpone {
+    final data = context.read<AppData>();
+    return !task.isDone && (task.createdBy == data.uid || (widget.space?.isPersonal ?? false));
+  }
+
+  void _postpone() {
+    final data = context.read<AppData>();
+    final now = DateTime.now();
+    final old = task.dueDate;
+    final tomorrow = DateTime(now.year, now.month, now.day + 1, old?.hour ?? 0, old?.minute ?? 0);
+    HapticFeedback.selectionClick();
+    fire(context, () => data.repo.updateTask(task, task.copyWith(dueDate: tomorrow, hasDueTime: task.hasDueTime)));
+    showSnack(context, context.tr('movedTomorrow', {'task': task.title}),
+        action: SnackBarAction(
+          label: context.tr('undo'),
+          onPressed: () => data.repo.updateTask(task, task),
+        ));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final data = context.read<AppData>();
     final uid = data.uid;
+    final space = widget.space;
     final overdue = TaskLogic.isOverdue(task, DateTime.now());
     final shared = task.type == TaskType.shared;
-    final checked = shared ? task.parts[uid]?.done == true : task.isDone;
-    final project = showProject ? data.projectById(task.spaceId, task.projectId) : null;
+    final checked = _pending || _checked(uid);
+    final struck = task.isDone || (_pending && !shared);
+    final project = widget.showProject ? data.projectById(task.spaceId, task.projectId) : null;
+    final muted = cs.onSurfaceVariant;
 
-    final meta = <Widget>[];
+    // Jedan red podataka; ako ne stane, kraj se skrati, ništa ne izlazi iz okvira.
+    final spans = <InlineSpan>[];
+    void add(InlineSpan s) {
+      if (spans.isNotEmpty) spans.add(const TextSpan(text: '   '));
+      spans.add(s);
+    }
+
+    WidgetSpan icon(IconData i, Color c) => WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(padding: const EdgeInsets.only(right: 4), child: Icon(i, size: 15, color: c)),
+        );
+
     final due = task.dueDate;
     if (due != null) {
-      meta.add(_Meta(
-        icon: task.recurrence == Recurrence.none ? Icons.event_outlined : Icons.repeat_rounded,
-        text: formatDue(context, due, task.hasDueTime),
-        color: overdue ? cs.error : null,
-      ));
+      final c = overdue ? cs.error : (TaskLogic.dayOf(due) == TaskLogic.dayOf(DateTime.now()) ? cs.primary : muted);
+      add(TextSpan(children: [
+        icon(task.recurrence == Recurrence.none ? Icons.event_rounded : Icons.repeat_rounded, c),
+        TextSpan(text: formatDue(context, due, task.hasDueTime), style: TextStyle(color: c, fontWeight: FontWeight.w600)),
+      ]));
     }
     if (shared) {
-      meta.add(_Meta(
-        icon: Icons.groups_2_outlined,
-        text: context.tr('partsProgress',
-            {'done': '${TaskLogic.doneParts(task)}', 'total': '${task.assigneeIds.length}'}),
-      ));
+      add(TextSpan(children: [
+        icon(Icons.diversity_3_rounded, muted),
+        TextSpan(text: '${TaskLogic.doneParts(task)}/${task.assigneeIds.length}'),
+      ]));
     }
     if (task.checklist.isNotEmpty) {
       final d = task.checklist.where((c) => c.done).length;
-      meta.add(_Meta(icon: Icons.checklist_rounded, text: '$d/${task.checklist.length}'));
+      add(TextSpan(children: [icon(Icons.checklist_rounded, muted), TextSpan(text: '$d/${task.checklist.length}')]));
     }
     if (task.commentCount > 0) {
-      meta.add(_Meta(icon: Icons.chat_bubble_outline_rounded, text: '${task.commentCount}'));
+      add(TextSpan(children: [icon(Icons.chat_bubble_outline_rounded, muted), TextSpan(text: '${task.commentCount}')]));
     }
     if (project != null) {
-      meta.add(_Dot(color: Color(project.colorValue), text: project.name));
-    }
-    if (showSpace && space != null && !space!.isPersonal) {
-      meta.add(_Meta(icon: Icons.workspaces_outline, text: space!.name));
-    }
-    for (final tag in task.tags.take(3)) {
-      meta.add(_Meta(icon: Icons.tag_rounded, text: tag));
-    }
-
-    final tile = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Material(
-        color: cs.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => open(context, task),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(2, 6, 14, 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CheckButton(
-                  checked: checked,
-                  progress: shared ? TaskLogic.progress(task) : null,
-                  color: priorityColor(task.priority, cs),
-                  onTap: () => toggle(context, task),
-                  semanticLabel: task.title,
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 10, bottom: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 250),
-                          style: (tt.bodyLarge ?? const TextStyle()).copyWith(
-                            fontWeight: FontWeight.w500,
-                            decoration: task.isDone ? TextDecoration.lineThrough : null,
-                            color: task.isDone ? cs.onSurfaceVariant : cs.onSurface,
-                          ),
-                          child: Text(task.title),
-                        ),
-                        if (meta.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Wrap(spacing: 12, runSpacing: 4, children: meta),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                if (task.assigneeIds.isNotEmpty && space != null && !space!.isPersonal)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12, left: 8),
-                    child: AvatarStack(task: task, space: space!),
-                  ),
-              ],
-            ),
+      add(TextSpan(children: [
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            width: 8,
+            height: 8,
+            margin: const EdgeInsets.only(right: 5),
+            decoration: BoxDecoration(color: Color(project.colorValue), shape: BoxShape.circle),
           ),
         ),
+        TextSpan(text: project.name),
+      ]));
+    }
+    if (widget.showSpace && space != null && !space.isPersonal) {
+      add(TextSpan(children: [icon(Icons.groups_rounded, muted), TextSpan(text: space.name)]));
+    }
+
+    final row = InkWell(
+      onTap: () => TaskTile.open(context, task),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 20, 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CheckButton(
+              checked: checked,
+              progress: shared ? TaskLogic.progress(task) : null,
+              color: priorityColor(task.priority, cs),
+              onTap: _tap,
+              semanticLabel: task.title,
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 11, bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 250),
+                      style: (tt.bodyLarge ?? const TextStyle()).copyWith(
+                        fontWeight: FontWeight.w500,
+                        decoration: struck ? TextDecoration.lineThrough : null,
+                        decorationColor: muted,
+                        color: struck ? muted : cs.onSurface,
+                      ),
+                      child: Text(task.title, maxLines: 3, overflow: TextOverflow.ellipsis),
+                    ),
+                    if (spans.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text.rich(
+                        TextSpan(children: spans),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodySmall?.copyWith(color: muted),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (task.assigneeIds.isNotEmpty && space != null && !space.isPersonal)
+              Padding(
+                padding: const EdgeInsets.only(top: 12, left: 10),
+                child: AvatarStack(task: task, space: space),
+              ),
+          ],
+        ),
       ),
     );
 
-    return tile
-        .animate(key: ValueKey('a${task.id}'))
-        .fadeIn(duration: 260.ms, delay: (index.clamp(0, 10) * 30).ms)
-        .slideY(begin: 0.08, end: 0, curve: Curves.easeOutCubic);
-  }
-}
-
-class _Meta extends StatelessWidget {
-  const _Meta({required this.icon, required this.text, this.color});
-
-  final IconData icon;
-  final String text;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = color ?? Theme.of(context).colorScheme.onSurfaceVariant;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: c),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(text,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c)),
+    final canPostpone = _canPostpone;
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 300),
+      opacity: _pending ? 0.55 : 1,
+      child: Dismissible(
+        key: ValueKey('swipe-${task.spaceId}-${task.id}'),
+        direction: canPostpone ? DismissDirection.horizontal : DismissDirection.startToEnd,
+        dismissThresholds: const {DismissDirection.startToEnd: 0.3, DismissDirection.endToStart: 0.3},
+        background: _SwipeBg(
+          color: context.duha.success,
+          icon: Icons.check_rounded,
+          label: context.tr('statusDone'),
+          alignment: Alignment.centerLeft,
         ),
-      ],
+        secondaryBackground: _SwipeBg(
+          color: context.duha.accent,
+          icon: Icons.wb_twilight_rounded,
+          label: context.tr('tomorrow'),
+          alignment: Alignment.centerRight,
+        ),
+        confirmDismiss: (dir) async {
+          if (dir == DismissDirection.startToEnd) {
+            _tap();
+          } else {
+            _postpone();
+          }
+          return false;
+        },
+        child: row,
+      ),
     );
   }
 }
 
-class _Dot extends StatelessWidget {
-  const _Dot({required this.color, required this.text});
+class _SwipeBg extends StatelessWidget {
+  const _SwipeBg({required this.color, required this.icon, required this.label, required this.alignment});
 
   final Color color;
-  final String text;
+  final IconData icon;
+  final String label;
+  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-      const SizedBox(width: 5),
-      Flexible(
-        child: Text(text,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      ),
-    ]);
+    final on = ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black87;
+    final left = alignment == Alignment.centerLeft;
+    return Container(
+      color: color,
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (!left) Text(label, style: TextStyle(color: on, fontWeight: FontWeight.w700)),
+        if (!left) const SizedBox(width: 8),
+        Icon(icon, color: on),
+        if (left) const SizedBox(width: 8),
+        if (left) Text(label, style: TextStyle(color: on, fontWeight: FontWeight.w700)),
+      ]),
+    );
   }
 }
 

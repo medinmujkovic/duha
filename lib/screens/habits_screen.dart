@@ -1,4 +1,3 @@
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -23,29 +22,19 @@ class HabitsScreen extends StatelessWidget {
     final today = habits.where((h) => HabitLogic.isScheduled(h, now)).toList();
     final other = habits.where((h) => !HabitLogic.isScheduled(h, now)).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.tr('habits')),
-        actions: [if (MediaQuery.sizeOf(context).width < 640) const ProfileButton()],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab-habit',
-        onPressed: () => showHabitEditor(context),
-        icon: const Icon(Icons.add_rounded),
-        label: Text(context.tr('newHabit')),
-      ),
+      appBar: pageBar(context, context.tr('habits'), actions: [
+        const SearchButton(),
+        if (MediaQuery.sizeOf(context).width < 640) const ProfileButton(),
+      ]),
       body: habits.isEmpty
           ? EmptyState(
               icon: Icons.local_fire_department_rounded,
               text: context.tr('habitsEmpty'),
-              action: FilledButton.icon(
-                onPressed: () => showHabitEditor(context),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(context.tr('newHabit')),
-              ),
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 120),
               children: [
+                IntroText(context.tr('habitsIntro')),
                 if (today.isNotEmpty) SectionHeader(context.tr('today'), count: today.length),
                 for (final (i, h) in today.indexed) _HabitCard(habit: h, now: now, index: i),
                 if (other.isNotEmpty) SectionHeader(context.tr('notScheduledToday'), count: other.length),
@@ -120,7 +109,7 @@ class _HabitCard extends StatelessWidget {
           if (HabitLogic.isScheduled(habit, d)) _toggle(context, d);
         }),
       ]),
-    ).animate().fadeIn(duration: 260.ms, delay: (index.clamp(0, 10) * 40).ms).slideY(begin: 0.06, end: 0);
+    );
   }
 }
 

@@ -9,7 +9,10 @@ enum TaskType { single, shared, anyone }
 
 enum TaskStatus { todo, inProgress, done }
 
-enum Recurrence { none, daily, weekly, monthly }
+/// Ponavljanje: [interval] je svakih N dana ([TaskItem.repeatEvery]),
+/// [weekdays] su radni dani (ponedjeljak do petak), [days] izabrani dani u
+/// sedmici ([TaskItem.repeatDays], 1 je ponedjeljak).
+enum Recurrence { none, daily, weekdays, weekly, days, interval, monthly }
 
 T _enumByName<T extends Enum>(List<T> values, Object? name, T fallback) {
   for (final v in values) {
@@ -88,6 +91,11 @@ class TaskItem {
   final List<ChecklistItem> checklist;
   final List<TaskLink> links;
   final Recurrence recurrence;
+  final int repeatEvery;
+  final List<int> repeatDays;
+
+  /// Ukupno minuta fokusiranog rada na zadatku (Pomodoro).
+  final int focusMinutes;
   final String createdBy;
   final DateTime? createdAt;
   final DateTime? completedAt;
@@ -112,6 +120,9 @@ class TaskItem {
     this.checklist = const [],
     this.links = const [],
     this.recurrence = Recurrence.none,
+    this.repeatEvery = 1,
+    this.repeatDays = const [],
+    this.focusMinutes = 0,
     required this.createdBy,
     this.createdAt,
     this.completedAt,
@@ -151,6 +162,12 @@ class TaskItem {
           .map((m) => TaskLink.fromMap(m.cast<String, dynamic>()))
           .toList(),
       recurrence: _enumByName(Recurrence.values, d['recurrence'], Recurrence.none),
+      repeatEvery: ((d['repeatEvery'] as num?)?.toInt() ?? 1).clamp(1, 365),
+      repeatDays: [
+        for (final x in (d['repeatDays'] as List?) ?? const [])
+          if (x is num && x >= 1 && x <= 7) x.toInt(),
+      ]..sort(),
+      focusMinutes: (d['focusMinutes'] as num?)?.toInt() ?? 0,
       createdBy: (d['createdBy'] ?? '').toString(),
       createdAt: _toDate(d['createdAt']),
       completedAt: _toDate(d['completedAt']),
@@ -176,6 +193,8 @@ class TaskItem {
         'checklist': checklist.map((c) => c.toMap()).toList(),
         'links': links.map((l) => l.toMap()).toList(),
         'recurrence': recurrence.name,
+        'repeatEvery': repeatEvery,
+        'repeatDays': repeatDays,
         'createdBy': createdBy,
         'completedAt': completedAt == null ? null : Timestamp.fromDate(completedAt!),
         'completedBy': completedBy,
@@ -202,6 +221,9 @@ class TaskItem {
     List<ChecklistItem>? checklist,
     List<TaskLink>? links,
     Recurrence? recurrence,
+    int? repeatEvery,
+    List<int>? repeatDays,
+    int? focusMinutes,
     String? createdBy,
     DateTime? completedAt,
     bool clearCompleted = false,
@@ -226,6 +248,9 @@ class TaskItem {
         checklist: checklist ?? this.checklist,
         links: links ?? this.links,
         recurrence: recurrence ?? this.recurrence,
+        repeatEvery: repeatEvery ?? this.repeatEvery,
+        repeatDays: repeatDays ?? this.repeatDays,
+        focusMinutes: focusMinutes ?? this.focusMinutes,
         createdBy: createdBy ?? this.createdBy,
         createdAt: createdAt,
         completedAt: clearCompleted ? null : (completedAt ?? this.completedAt),

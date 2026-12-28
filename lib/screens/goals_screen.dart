@@ -1,4 +1,3 @@
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -23,29 +22,19 @@ class GoalsScreen extends StatelessWidget {
     final active = goals.where((g) => !g.achieved).toList();
     final achieved = goals.where((g) => g.achieved).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: Text(context.tr('goals')),
-        actions: [if (MediaQuery.sizeOf(context).width < 640) const ProfileButton()],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab-goal',
-        onPressed: () => openGoalEditor(context),
-        icon: const Icon(Icons.add_rounded),
-        label: Text(context.tr('newGoal')),
-      ),
+      appBar: pageBar(context, context.tr('goals'), actions: [
+        const SearchButton(),
+        if (MediaQuery.sizeOf(context).width < 640) const ProfileButton(),
+      ]),
       body: goals.isEmpty
           ? EmptyState(
               icon: Icons.flag_rounded,
               text: context.tr('goalsEmpty'),
-              action: FilledButton.icon(
-                onPressed: () => openGoalEditor(context),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(context.tr('newGoal')),
-              ),
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 120, top: 4),
               children: [
+                IntroText(context.tr('goalsIntro')),
                 for (final (i, g) in active.indexed) _GoalCard(goal: g, index: i),
                 if (achieved.isNotEmpty) SectionHeader(context.tr('achieved'), count: achieved.length),
                 for (final (i, g) in achieved.indexed) _GoalCard(goal: g, index: i + active.length),
@@ -105,7 +94,7 @@ class _GoalCard extends StatelessWidget {
         ),
         const Icon(Icons.chevron_right_rounded),
       ]),
-    ).animate().fadeIn(duration: 260.ms, delay: (index.clamp(0, 10) * 40).ms).slideY(begin: 0.05, end: 0);
+    );
   }
 }
 
@@ -182,6 +171,14 @@ class GoalDetailScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
             child: Text(context.tr('goalProgressHint'), style: tt.bodySmall, textAlign: TextAlign.center),
           ),
+          if (g.milestones.isEmpty && g.projectIds.isEmpty && g.habitIds.isEmpty)
+            AppCard(
+              child: Row(children: [
+                Icon(Icons.lightbulb_outline_rounded, color: color),
+                const SizedBox(width: 12),
+                Expanded(child: Text(context.tr('goalNothingLinked'), style: tt.bodyMedium)),
+              ]),
+            ),
           if (g.milestones.isNotEmpty) ...[
             SectionHeader(context.tr('milestones'),
                 count: g.milestones.length),
@@ -237,7 +234,14 @@ class GoalDetailScreen extends StatelessWidget {
                     label: Text(context.tr('reopen')),
                   )
                 : FilledButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
+                      // Ručno označavanje preskače izračunati napredak, pa pitamo.
+                      if (p < 1 &&
+                          !await confirm(context, context.tr('confirmAchieved', {'p': '${(p * 100).round()}'}),
+                              okLabel: context.tr('markAchieved'))) {
+                        return;
+                      }
+                      if (!context.mounted) return;
                       fire(context, () => data.repo.setGoalAchieved(g, true));
                       celebrate(context);
                     },

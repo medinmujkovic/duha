@@ -1,8 +1,12 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
+import 'habit_widgets.dart';
+import 'palette.dart';
 import '../logic/task_logic.dart';
 import '../models/space.dart';
 import '../models/task.dart';
@@ -23,6 +27,23 @@ void fire(BuildContext context, Future<void> Function() action) {
 String friendlyError(String lang, Object e) {
   if (e is StateError && e.message == 'not-allowed') return AppStrings.of(lang, 'notAllowed');
   if (e is FirebaseAuthException) {
+    // Najčešće greške pri prijavi i registraciji, jasno i na jeziku aplikacije.
+    final key = switch (e.code) {
+      'email-already-in-use' => 'authEmailInUse',
+      'invalid-email' => 'authInvalidEmail',
+      'weak-password' => 'authWeakPassword',
+      'wrong-password' || 'invalid-credential' || 'user-not-found' || 'INVALID_LOGIN_CREDENTIALS' =>
+        'authWrongPassword',
+      'too-many-requests' => 'authTooMany',
+      'network-request-failed' => 'authNetwork',
+      'user-disabled' => 'authDisabled',
+      'operation-not-allowed' => 'authNotEnabled',
+      'app-not-authorized' || 'invalid-cert-hash' || 'missing-client-identifier' => 'authGoogleSetup',
+      'popup-closed-by-user' || 'web-context-canceled' || 'canceled' || 'cancelled-popup-request' =>
+        'authCanceled',
+      _ => null,
+    };
+    if (key != null) return AppStrings.of(lang, key);
     return AppStrings.of(lang, 'errAuth', {'msg': e.message ?? e.code});
   }
   if (e is FirebaseException && e.code == 'permission-denied') {
@@ -96,12 +117,22 @@ String typeLabel(BuildContext context, TaskType t) => context.tr(switch (t) {
       TaskType.anyone => 'typeAnyone',
     });
 
-String recurrenceLabel(BuildContext context, Recurrence r) => context.tr(switch (r) {
-      Recurrence.none => 'repeatNone',
-      Recurrence.daily => 'repeatDaily',
-      Recurrence.weekly => 'repeatWeekly',
-      Recurrence.monthly => 'repeatMonthly',
-    });
+String recurrenceLabel(BuildContext context, Recurrence r, {int every = 1, List<int> days = const []}) =>
+    switch (r) {
+      Recurrence.none => context.tr('repeatNone'),
+      Recurrence.daily => context.tr('repeatDaily'),
+      Recurrence.weekdays => context.tr('repeatWeekdays'),
+      Recurrence.weekly => context.tr('repeatWeekly'),
+      Recurrence.days => days.isEmpty
+          ? context.tr('repeatWeekly')
+          : context.tr('repeatOnDays', {'days': weekdaysLabel(context, days)}),
+      Recurrence.interval => context.tr('repeatEveryN', {'n': '$every'}),
+      Recurrence.monthly => context.tr('repeatMonthly'),
+    };
+
+/// Ponavljanje zadatka kao tekst, npr. "Svakih 3 dana" ili "pon, sri".
+String taskRecurrence(BuildContext context, TaskItem t) =>
+    recurrenceLabel(context, t.recurrence, every: t.repeatEvery, days: t.repeatDays);
 
 String statusLabel(BuildContext context, TaskStatus s) => context.tr(switch (s) {
       TaskStatus.todo => 'statusTodo',
@@ -186,26 +217,27 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final c = color ?? t.colorScheme.onSurfaceVariant;
+    final c = color ?? t.colorScheme.onSurface;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 22, 16, 8),
+      padding: const EdgeInsets.fromLTRB(20, 26, 16, 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            text,
-            style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: c),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c),
+            ),
           ),
           if (count != null) ...[
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: c.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text('$count',
-                  style: t.textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w700)),
-            ),
+            Text('$count',
+                style: t.textTheme.titleMedium?.copyWith(
+                  color: t.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+                  fontWeight: FontWeight.w500,
+                )),
           ],
           const Spacer(),
           ?trailing,
@@ -225,32 +257,47 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final hero = context.duha.hero;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(32, 32, 32, 120),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 88,
-                height: 88,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: [cs.primaryContainer, cs.tertiaryContainer],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+              // Mali "izlazak sunca": krug teme s izlazećim suncem iza ikone.
+              SizedBox(
+                width: 120,
+                height: 120,
+                child: Stack(alignment: Alignment.center, children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [hero.first.withValues(alpha: 0.16), hero.last.withValues(alpha: 0.06)],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
                   ),
-                ),
-                child: Icon(icon, size: 40, color: cs.onPrimaryContainer),
+                  Positioned(
+                    top: 20,
+                    right: 22,
+                    child: Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(color: context.duha.accent, shape: BoxShape.circle),
+                    ),
+                  ),
+                  Icon(icon, size: 48, color: cs.primary),
+                ]),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               Text(text,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
-              if (action != null) ...[const SizedBox(height: 18), action!],
+              if (action != null) ...[const SizedBox(height: 22), action!],
             ],
           ),
         ),
@@ -259,7 +306,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Kartica sa zaobljenim ivicama i suptilnim okvirom.
+/// Površina za grupu sadržaja.
 class AppCard extends StatelessWidget {
   const AppCard({super.key, required this.child, this.onTap, this.padding, this.margin, this.color});
 
@@ -272,18 +319,26 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: margin ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+      padding: margin ?? const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       child: Card(
         color: color,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(padding: padding ?? const EdgeInsets.all(16), child: child),
+          child: Padding(padding: padding ?? const EdgeInsets.all(18), child: child),
         ),
       ),
     );
   }
 }
+
+/// Zaglavlje glavnog ekrana: veliki naslov poravnat lijevo.
+AppBar pageBar(BuildContext context, String title, {List<Widget>? actions}) => AppBar(
+      toolbarHeight: 76,
+      title: Text(title,
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface)),
+      actions: [...?actions, const SizedBox(width: 8)],
+    );
 
 /// Animirani krug napretka s tekstom u sredini.
 class ProgressRing extends StatelessWidget {
@@ -419,5 +474,56 @@ class ColorChoice extends StatelessWidget {
           ),
       ],
     );
+  }
+}
+
+/// Kratko objašnjenje na vrhu ekrana (šta je projekat, cilj, navika).
+class IntroText extends StatelessWidget {
+  const IntroText(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Text(text, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+    );
+  }
+}
+
+/// Tekst u jednom redu koji se smanji ako nema mjesta (veći font na telefonu,
+/// duži prevod), umjesto da se prelomi ili izađe iz okvira.
+class FitText extends StatelessWidget {
+  const FitText(this.text, {super.key, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: style, maxLines: 1, softWrap: false));
+}
+
+/// Trajanje u minutama kao tekst, npr. "1 h 25 min".
+String formatMinutes(BuildContext context, int m) {
+  final h = m ~/ 60, r = m % 60;
+  if (h == 0) return context.tr('minutes', {'n': '$r'});
+  if (r == 0) return context.tr('hours', {'n': '$h'});
+  return '${context.tr('hours', {'n': '$h'})} ${context.tr('minutes', {'n': '$r'})}';
+}
+
+/// Poziv u grupu preko Vibera, WhatsAppa, e-maila (sistemsko dijeljenje).
+/// Ako dijeljenje nije dostupno, tekst se kopira.
+Future<void> shareInvite(BuildContext context, Space s) async {
+  final text = context.tr('inviteText', {'name': s.name, 'code': s.inviteCode ?? ''});
+  final copied = context.tr('copied');
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await SharePlus.instance.share(ShareParams(text: text, subject: 'Duha'));
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: text));
+    messenger?.showSnackBar(SnackBar(content: Text(copied)));
   }
 }

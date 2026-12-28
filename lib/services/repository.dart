@@ -103,7 +103,7 @@ class Repository {
 
   Stream<List<Space>> streamMySpaces(String uid) => _spaces
       .where('memberIds', arrayContains: uid)
-      .snapshots()
+      .snapshots(includeMetadataChanges: true)
       .map((q) => q.docs.map(Space.fromDoc).toList()
         ..sort((a, b) {
           if (a.isPersonal != b.isPersonal) return a.isPersonal ? -1 : 1;
@@ -190,6 +190,13 @@ class Repository {
         'ownerId': newOwnerId,
         'roles.$newOwnerId': 'owner',
         'roles.${space.ownerId}': 'admin',
+      });
+
+  /// Upravitelj grupe dodaje kontakt direktno (bez koda).
+  Future<void> addMember(String spaceId, String uid, String name) => _space(spaceId).update({
+        'memberIds': FieldValue.arrayUnion([uid]),
+        'roles.$uid': MemberRole.member.name,
+        'memberNames.$uid': name,
       });
 
   Future<void> removeMember(String spaceId, String uid) => _space(spaceId).update({
@@ -582,7 +589,7 @@ class Repository {
           .map((q) => q.docs.map(Message.fromDoc).toList());
 
   Future<void> sendMessage(String spaceId, String uid, String name, String text,
-      {String? projectId, String? projectName, List<String> mentions = const []}) {
+      {String? projectId, String? projectName, List<String> mentions = const [], Message? replyTo}) {
     final b = _db.batch();
     b.set(_messages(spaceId, projectId).doc(), {
       'authorId': uid,
@@ -590,6 +597,12 @@ class Repository {
       'text': text,
       'mentions': mentions,
       'createdAt': FieldValue.serverTimestamp(),
+      if (replyTo != null)
+        'replyTo': {
+          'id': replyTo.id,
+          'author': replyTo.authorName,
+          'text': replyTo.text.length > 140 ? '${replyTo.text.substring(0, 140)}…' : replyTo.text,
+        },
     });
     if (mentions.isNotEmpty) {
       _log(b, spaceId, uid, name, 'mention_chat', null, projectName, targets: mentions);
@@ -599,6 +612,102 @@ class Repository {
 
   Future<void> deleteMessage(String spaceId, String messageId, {String? projectId}) =>
       _messages(spaceId, projectId).doc(messageId).delete();
+
+  /// Dodaje ili uklanja vlastitu reakciju na poruku.
+  Future<void> toggleReaction(String spaceId, Message m, String emoji, String uid, {String? projectId}) {
+    final mine = m.reactions[emoji]?.contains(uid) ?? false;
+    return _messages(spaceId, projectId).doc(m.id).update({
+      'reactions.$emoji': mine ? FieldValue.arrayRemove([uid]) : FieldValue.arrayUnion([uid]),
+    });
+  }
+
+  /// Zadnjih [limit] poruka, za pretragu.
+  Future<List<Message>> recentMessages(String spaceId, {String? projectId, int limit = 300}) async {
+    final q = await _messages(spaceId, projectId).orderBy('createdAt', descending: true).limit(limit).get();
+    return q.docs.map(Message.fromDoc).toList();
+  }
+
+  // ======================= Profil: plan dana, šabloni =======================
+
+  Stream<Map<String, dynamic>> streamProfile(String uid) =>
+      _db.collection('users').doc(uid).snapshots().map((d) => d.data() ?? const {});
+
+  /// Plan dana: zadaci (u obliku "prostor/zadatak") izabrani za dan [dayKey].
+  Future<void> setMyDay(String uid, String dayKey, List<String> taskKeys) =>
+      _db.collection('users').doc(uid).set({
+        'myDay': {'date': dayKey, 'tasks': taskKeys},
+      }, SetOptions(merge: true));
+
+  /// Dodaje minute fokusiranog rada na zadatak.
+  Future<void> addFocus(TaskItem t, int minutes) => _task(t.spaceId, t.id).update({
+        'focusMinutes': FieldValue.increment(minutes),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  /// Završeni zadaci od [from] (za statistiku), iz svih prostora.
+  Future<List<TaskItem>> doneSince(String spaceId, DateTime from) async {
+    final q = await _sub(spaceId, 'tasks')
+        .where('completedAt', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+        .get();
+    return q.docs.map((d) => TaskItem.fromDoc(spaceId, d)).toList();
+  }
+
+  Future<List<TaskItem>> projectTasks(String spaceId, String projectId) async {
+    final q = await _sub(spaceId, 'tasks').where('projectId', isEqualTo: projectId).get();
+    return q.docs.map((d) => TaskItem.fromDoc(spaceId, d)).toList();
+  }
+
+  Stream<List<Map<String, dynamic>>> streamTemplates(String uid) => _db
+      .collection('users')
+      .doc(uid)
+      .collection('templates')
+      .snapshots()
+      .map((q) => [for (final d in q.docs) {...d.data(), 'id': d.id}]);
+
+  Future<void> saveTemplate(String uid, String name, List<Map<String, dynamic>> tasks) =>
+      _db.collection('users').doc(uid).collection('templates').add({
+        'name': name,
+        'tasks': tasks,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+  Future<void> deleteTemplate(String uid, String id) =>
+      _db.collection('users').doc(uid).collection('templates').doc(id).delete();
+
+  /// Novi projekat iz šablona: projekat i svi zadaci u jednom upisu.
+  /// Zadatak u šablonu: {'title', 'offsetDays' (rok u danima od danas, ili null), 'priority'}.
+  Future<String> projectFromTemplate(String spaceId, String uid, String actorName, String name,
+      List<Map<String, dynamic>> tasks, {int color = 0xFF5C6BC0, DateTime? start}) async {
+    final ref = _sub(spaceId, 'projects').doc();
+    final b = _db.batch();
+    b.set(ref, {
+      'name': name,
+      'description': '',
+      'color': color,
+      'archived': false,
+      'createdBy': uid,
+      'taskCount': tasks.length,
+      'doneCount': 0,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    final base = start ?? DateTime.now();
+    for (final t in tasks) {
+      final off = (t['offsetDays'] as num?)?.toInt();
+      final task = TaskItem(
+        id: '',
+        spaceId: spaceId,
+        projectId: ref.id,
+        title: (t['title'] ?? '').toString(),
+        priority: (t['priority'] as num?)?.toInt() ?? 1,
+        dueDate: off == null ? null : DateTime(base.year, base.month, base.day + off),
+        assigneeIds: [uid],
+        createdBy: uid,
+      );
+      b.set(_sub(spaceId, 'tasks').doc(), _ts(task.toMap(), created: true));
+    }
+    await b.commit();
+    return ref.id;
+  }
 
   // ======================= Aktivnost =======================
 

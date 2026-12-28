@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ui/palette.dart';
+
 /// Lokalne postavke uređaja: jezik, tema, podsjetnici, pročitani chatovi.
 class SettingsController extends ChangeNotifier {
   SettingsController(this._prefs) {
@@ -11,7 +13,7 @@ class SettingsController extends ChangeNotifier {
     );
     _reminders = _prefs.getBool('reminders') ?? true;
     _reminderMinutes = _prefs.getInt('reminderMinutes') ?? 60;
-    _accent = _prefs.getInt('accent') ?? 0xFF0E7C66;
+    _palette = DuhaPalette.byId(_prefs.getString('palette'));
   }
 
   final SharedPreferences _prefs;
@@ -20,7 +22,7 @@ class SettingsController extends ChangeNotifier {
   late ThemeMode _theme;
   late bool _reminders;
   late int _reminderMinutes;
-  late int _accent;
+  late DuhaPalette _palette;
 
   static String _systemLang() {
     final code = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
@@ -34,9 +36,7 @@ class SettingsController extends ChangeNotifier {
   ThemeMode get themeMode => _theme;
   bool get remindersEnabled => _reminders;
   int get reminderMinutes => _reminderMinutes;
-  Color get accent => Color(_accent);
-
-  static const accents = [0xFF0E7C66, 0xFF3949AB, 0xFF7B1FA2, 0xFFD84315, 0xFF00838F, 0xFF2E7D32];
+  DuhaPalette get palette => _palette;
 
   Future<void> setLang(String v) async {
     _lang = v;
@@ -50,10 +50,10 @@ class SettingsController extends ChangeNotifier {
     await _prefs.setString('theme', m.name);
   }
 
-  Future<void> setAccent(int v) async {
-    _accent = v;
+  Future<void> setPalette(DuhaPalette p) async {
+    _palette = p;
     notifyListeners();
-    await _prefs.setInt('accent', v);
+    await _prefs.setString('palette', p.id);
   }
 
   Future<void> setReminders(bool v) async {

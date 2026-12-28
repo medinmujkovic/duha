@@ -76,6 +76,8 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
       priority: r.priority ?? 1,
       tags: r.tags,
       recurrence: r.recurrence,
+      repeatEvery: r.repeatEvery,
+      repeatDays: r.repeatDays,
     );
     data.repo.createTask(task, data.displayName);
     final messenger = ScaffoldMessenger.of(context);
@@ -97,7 +99,7 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
         chips.add(_Chip(icon: Icons.event_rounded, text: formatDue(context, r.due!, r.hasTime)));
       }
       if (r.recurrence != Recurrence.none) {
-        chips.add(_Chip(icon: Icons.repeat_rounded, text: recurrenceLabel(context, r.recurrence)));
+        chips.add(_Chip(icon: Icons.repeat_rounded, text: recurrenceLabel(context, r.recurrence, every: r.repeatEvery, days: r.repeatDays)));
       }
       if (r.priority != null) {
         chips.add(_Chip(

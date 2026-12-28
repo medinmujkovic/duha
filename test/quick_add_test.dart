@@ -68,4 +68,31 @@ void main() {
         'Hej @amra i @MirsadH, pogledajte', {'u1': 'Amra Kovač', 'u2': 'Mirsad H', 'u3': 'Ena'});
     expect(ids, unorderedEquals(['u1', 'u2']));
   });
+
+  group('Napredno ponavljanje', () {
+    final mon = DateTime(2026, 12, 28, 8); // ponedjeljak
+    test('radni dani', () {
+      final r = QuickAddParser.parse('stand-up svaki radni dan 9h', mon);
+      expect(r.recurrence, Recurrence.weekdays);
+      expect(r.title, 'stand-up');
+    });
+    test('svakih N dana', () {
+      final r = QuickAddParser.parse('zaliti cvijeće svakih 3 dana', mon);
+      expect(r.recurrence, Recurrence.interval);
+      expect(r.repeatEvery, 3);
+      expect(r.title, 'zaliti cvijeće');
+      expect(QuickAddParser.parse('water plants every 4 days', mon).repeatEvery, 4);
+    });
+    test('izabrani dani i prvi termin', () {
+      final r = QuickAddParser.parse('trening svake srijede i petka', mon);
+      expect(r.recurrence, Recurrence.days);
+      expect(r.repeatDays, [3, 5]);
+      expect(r.due, DateTime(2026, 12, 30));
+      expect(r.title, 'trening');
+      expect(QuickAddParser.parse('gym every monday and thursday', mon).repeatDays, [1, 4]);
+    });
+    test('"svaki dan" i dalje radi', () {
+      expect(QuickAddParser.parse('čitanje svaki dan', mon).recurrence, Recurrence.daily);
+    });
+  });
 }
