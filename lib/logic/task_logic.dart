@@ -1,4 +1,5 @@
 import '../models/task.dart';
+import 'description_logic.dart';
 
 /// Čista logika zadataka, bez Firebasea, da bi se mogla testirati.
 class TaskLogic {
@@ -11,17 +12,14 @@ class TaskLogic {
       case TaskType.shared:
         return t.assigneeIds.contains(uid);
       case TaskType.single:
-        return t.assigneeIds.isEmpty ||
-            t.assigneeIds.contains(uid) ||
-            t.createdBy == uid;
+        return t.assigneeIds.isEmpty || t.assigneeIds.contains(uid) || t.createdBy == uid;
       case TaskType.anyone:
         return true;
     }
   }
 
   /// Broj završenih dijelova zajedničkog zadatka.
-  static int doneParts(TaskItem t) =>
-      t.assigneeIds.where((id) => t.parts[id]?.done == true).length;
+  static int doneParts(TaskItem t) => t.assigneeIds.where((id) => t.parts[id]?.done == true).length;
 
   /// Napredak od 0.0 do 1.0.
   static double progress(TaskItem t) {
@@ -32,13 +30,11 @@ class TaskLogic {
   }
 
   static bool allPartsDone(TaskItem t) =>
-      t.assigneeIds.isNotEmpty &&
-      t.assigneeIds.every((id) => t.parts[id]?.done == true);
+      t.assigneeIds.isNotEmpty && t.assigneeIds.every((id) => t.parts[id]?.done == true);
 
   /// Zajednički zadatak kojem su svi dijelovi završeni, a sam zadatak još nije
   /// zatvoren (npr. dva člana su istovremeno završila svoj dio bez interneta).
-  static bool needsReconcile(TaskItem t) =>
-      t.type == TaskType.shared && !t.isDone && allPartsDone(t);
+  static bool needsReconcile(TaskItem t) => t.type == TaskType.shared && !t.isDone && allPartsDone(t);
 
   /// Primjenjuje označavanje ili poništavanje i vraća novo stanje zadatka.
   /// Kod zajedničkog zadatka mijenja se samo dio korisnika [uid]; zadatak se
@@ -53,11 +49,7 @@ class TaskLogic {
       parts[uid] = TaskPart(done: done, doneAt: done ? now : null);
       final next = t.copyWith(parts: parts);
       if (allPartsDone(next)) {
-        return next.copyWith(
-          status: TaskStatus.done,
-          completedAt: now,
-          completedBy: uid,
-        );
+        return next.copyWith(status: TaskStatus.done, completedAt: now, completedBy: uid);
       }
       final anyDone = next.assigneeIds.any((id) => parts[id]?.done == true);
       return next.copyWith(
@@ -66,11 +58,7 @@ class TaskLogic {
       );
     }
     if (done) {
-      return t.copyWith(
-        status: TaskStatus.done,
-        completedAt: now,
-        completedBy: uid,
-      );
+      return t.copyWith(status: TaskStatus.done, completedAt: now, completedBy: uid);
     }
     return t.copyWith(status: TaskStatus.todo, clearCompleted: true);
   }
@@ -133,19 +121,38 @@ class TaskLogic {
       id: '${rootId}_r${_ymd(nextDue)}',
       status: TaskStatus.todo,
       parts: {for (final id in t.assigneeIds) id: const TaskPart()},
-      checklist: t.checklist.map((c) => c.copyWith(done: false)).toList(),
+      description: DescriptionLogic.uncheckAll(t.description),
+      subCount: 0,
+      subDone: 0,
       dueDate: nextDue,
       clearCompleted: true,
       commentCount: 0,
     );
   }
 
+  /// Zadatak čeka neki od zadataka iz [blockedBy] koji je još otvoren.
+  static bool isBlocked(TaskItem t, Set<String> openIds) => t.blockedBy.any(openIds.contains);
+
   // ---------- Datumi ----------
 
   static DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
-  static bool isOverdue(TaskItem t, DateTime now) {
+  /// Najduže trajanje koje se razvija po danima (zaštita od pogrešnog unosa).
+  static const _maxSpanDays = 366;
+
+  /// Dani na koje zadatak pada: dan roka, ili svi dani od početka do kraja.
+  static List<DateTime> daysOf(TaskItem t) {
     final due = t.dueDate;
+    if (due == null) return const [];
+    final start = dayOf(due);
+    final end = t.endDate == null ? start : dayOf(t.endDate!);
+    final n = end.difference(start).inDays.clamp(0, _maxSpanDays);
+    return [for (var i = 0; i <= n; i++) DateTime(start.year, start.month, start.day + i)];
+  }
+
+  static bool isOverdue(TaskItem t, DateTime now) {
+    // Kod termina s krajem kasni se tek kad prođe kraj.
+    final due = t.endDate ?? t.dueDate;
     if (due == null || t.isDone) return false;
     if (t.hasDueTime) return due.isBefore(now);
     return dayOf(due).isBefore(dayOf(now));
@@ -157,19 +164,19 @@ class TaskLogic {
   }
 
   /// Da li se zadatak tiče korisnika (za prikaze Danas i Nadolazeće).
-  /// U ličnom prostoru svi zadaci su korisnikovi. U grupi: dodijeljeni zadaci,
-  /// a kod zajedničkih samo dok korisnik nije završio svoj dio.
-  static bool isMine(TaskItem t, String uid, {required bool personalSpace}) {
+  /// U Inboxu i projektu bez drugih članova svi zadaci su korisnikovi. U
+  /// podijeljenom projektu: dodijeljeni zadaci, a kod zajedničkih samo dok
+  /// korisnik nije završio svoj dio.
+  static bool isMine(TaskItem t, String uid, {required bool personal}) {
     if (t.isDone) return false;
-    if (personalSpace) return true;
+    if (personal) return true;
     switch (t.type) {
       case TaskType.shared:
         return t.assigneeIds.contains(uid) && t.parts[uid]?.done != true;
       case TaskType.anyone:
         return t.assigneeIds.isEmpty || t.assigneeIds.contains(uid);
       case TaskType.single:
-        return t.assigneeIds.contains(uid) ||
-            (t.assigneeIds.isEmpty && t.createdBy == uid);
+        return t.assigneeIds.contains(uid) || (t.assigneeIds.isEmpty && t.createdBy == uid);
     }
   }
 

@@ -1,4 +1,5 @@
 import 'package:duha_app/models/task.dart';
+import 'package:duha_app/services/app_data.dart';
 import 'package:duha_app/ui/check_button.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -44,13 +45,17 @@ void main() {
 
   testWidgets('zajednički zadatak: moj dio ide u "Čeka druge", pa se zadatak zatvara', (t) async {
     final h = await Harness.create();
-    final sid = await h.repo.createGroup('Laboratorij', 'a', 'Amra Hodžić');
+    final sid = await h.repo.createProject(name: 'Laboratorij', uid: 'a', memberName: 'Amra Hodžić');
     final code = (await h.db.collection('spaces').doc(sid).get()).data()!['inviteCode'] as String;
     await h.repo.joinByCode(code, 'b', 'Belma Kovač');
     h.repo.createTask(
       const TaskItem(
-        id: 't1', spaceId: '', title: 'Godišnji izvještaj', createdBy: 'a',
-        type: TaskType.shared, assigneeIds: ['a', 'b'],
+        id: 't1',
+        projectId: '',
+        title: 'Godišnji izvještaj',
+        createdBy: 'a',
+        type: TaskType.shared,
+        assigneeIds: ['a', 'b'],
         parts: {'a': TaskPart(), 'b': TaskPart()},
       ).copyWithSpace(sid),
       'Amra',
@@ -77,7 +82,8 @@ void main() {
       for (final theme in [ThemeMode.light, ThemeMode.dark]) {
         await t.binding.setSurfaceSize(size);
         final h = await Harness.create(lang: theme == ThemeMode.dark ? 'en' : 'bs', theme: theme);
-        await h.repo.addProject('p_a', 'Akreditacija', 'a');
+        final pid = await h.repo.createProject(name: 'Akreditacija', uid: 'a', memberName: 'Amra Hodžić');
+        await h.repo.addSection((await h.project(pid))!, 'Priprema');
         await t.pumpWidget(h.app());
         await settle(t);
         final labels = theme == ThemeMode.dark
@@ -115,7 +121,7 @@ void main() {
 
   testWidgets('chat grupe šalje poruku sa spominjanjem', (t) async {
     final h = await Harness.create();
-    final sid = await h.repo.createGroup('Tim', 'a', 'Amra Hodžić');
+    final sid = await h.repo.createProject(name: 'Tim', uid: 'a', memberName: 'Amra Hodžić');
     final code = (await h.db.collection('spaces').doc(sid).get()).data()!['inviteCode'] as String;
     await h.repo.joinByCode(code, 'b', 'Belma Kovač');
     await t.pumpWidget(h.app());
@@ -136,5 +142,5 @@ void main() {
 }
 
 extension on TaskItem {
-  TaskItem copyWithSpace(String spaceId) => TaskItem.fromMap(spaceId, id, toMap());
+  TaskItem copyWithSpace(String projectId) => TaskItem.fromMap(projectId, id, toMap());
 }

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'firebase_options.dart';
+import 'services/home_widget_sync.dart';
 import 'services/notification_service.dart';
 import 'services/settings_controller.dart';
 
@@ -34,6 +35,7 @@ Future<void> main() async {
   }
 
   await NotificationService.instance.init();
+  if (firebaseError == null) await HomeWidgetSync.registerCallback();
 
   runApp(DuhaApp(settings: settings, firebaseError: firebaseError));
 }

@@ -3,63 +3,49 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../logic/task_logic.dart';
-import '../models/space.dart';
+import '../logic/task_tree.dart';
+import '../models/project.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
 import 'helpers.dart';
+import 'quick_add.dart';
 import 'task_tile.dart';
 
-/// Tabla s tri kolone. Zadatak se premješta dugim pritiskom i povlačenjem.
-/// Prebacivanje u "Završeno" je isto kao označavanje (kod zajedničkog
-/// zadatka označava se samo vaš dio).
+/// Ploča: jedna kolona po sekciji projekta (i kolona bez sekcije).
+/// Zadatak se premješta dugim pritiskom i povlačenjem u drugu kolonu.
 class KanbanBoard extends StatelessWidget {
-  const KanbanBoard({super.key, required this.space, required this.open, required this.done});
+  const KanbanBoard({super.key, required this.project, required this.open});
 
-  final Space space;
+  final Project project;
   final List<TaskItem> open;
-  final List<TaskItem> done;
-
-  void _drop(BuildContext context, TaskItem t, TaskStatus target) {
-    final data = context.read<AppData>();
-    if (t.status == target) return;
-    if (target == TaskStatus.done || t.isDone) {
-      TaskTile.toggle(context, t);
-      return;
-    }
-    final canMove = TaskLogic.canToggle(t, data.uid) ||
-        t.createdBy == data.uid ||
-        space.canManage(data.uid) ||
-        space.isPersonal;
-    if (!canMove) {
-      showSnack(context, context.tr('notAllowed'));
-      return;
-    }
-    fire(context, () => data.repo.setStatus(t, target));
-  }
 
   @override
   Widget build(BuildContext context) {
-    final columns = [
-      (TaskStatus.todo, context.tr('statusTodo'), open.where((t) => t.status == TaskStatus.todo).toList()),
-      (TaskStatus.inProgress, context.tr('statusInProgress'),
-          open.where((t) => t.status == TaskStatus.inProgress).toList()),
-      (TaskStatus.done, context.tr('statusDone'), done),
+    final tree = TaskTree(open);
+    final roots = open.where(tree.isRoot).toList()..sort(TaskLogic.compare);
+    // Kolona "Bez sekcije" se vidi samo kad u njoj ima zadataka (ili sekcija još nema).
+    final hasUnsectioned = roots.any((t) => project.sectionById(t.sectionId) == null);
+    final columns = <(String?, String)>[
+      if (hasUnsectioned || project.sections.isEmpty) (null, context.tr('noSection')),
+      for (final s in project.sections) (s.id, s.name),
     ];
     final width = MediaQuery.sizeOf(context).width;
     final colWidth = width < 700 ? width * 0.84 : 340.0;
+    final repo = context.read<AppData>().repo;
 
     return ListView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 100),
       children: [
-        for (final (status, label, tasks) in columns)
+        for (final (sectionId, label) in columns)
           SizedBox(
             width: colWidth,
             child: DragTarget<TaskItem>(
-              onWillAcceptWithDetails: (d) => d.data.status != status,
-              onAcceptWithDetails: (d) => _drop(context, d.data, status),
+              onWillAcceptWithDetails: (d) => project.sectionById(d.data.sectionId)?.id != sectionId,
+              onAcceptWithDetails: (d) => fire(context, () => repo.setSection(d.data, sectionId)),
               builder: (context, candidates, _) {
                 final cs = Theme.of(context).colorScheme;
+                final tasks = roots.where((t) => (project.sectionById(t.sectionId)?.id) == sectionId).toList();
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   margin: const EdgeInsets.symmetric(horizontal: 6),
@@ -72,7 +58,16 @@ class KanbanBoard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SectionHeader(label, count: tasks.length),
+                      SectionHeader(
+                        label,
+                        count: tasks.length,
+                        padding: const EdgeInsets.fromLTRB(16, 16, 4, 4),
+                        trailing: IconButton(
+                          tooltip: context.tr('addTaskToSection'),
+                          icon: const Icon(Icons.add_rounded),
+                          onPressed: () => showQuickAdd(context, projectId: project.id, sectionId: sectionId),
+                        ),
+                      ),
                       Expanded(
                         child: ListView(
                           padding: const EdgeInsets.only(bottom: 16),
@@ -86,13 +81,15 @@ class KanbanBoard extends StatelessWidget {
                                     width: colWidth - 12,
                                     child: Transform.rotate(
                                       angle: -0.02,
-                                      child: TaskTile(task: t, space: space),
+                                      child: TaskTile(task: t, project: project),
                                     ),
                                   ),
                                 ),
-                                childWhenDragging:
-                                    Opacity(opacity: 0.3, child: TaskTile(task: t, space: space)),
-                                child: TaskTile(task: t, space: space),
+                                childWhenDragging: Opacity(
+                                  opacity: 0.3,
+                                  child: TaskTile(task: t, project: project),
+                                ),
+                                child: TaskTile(task: t, project: project),
                               ),
                           ],
                         ),

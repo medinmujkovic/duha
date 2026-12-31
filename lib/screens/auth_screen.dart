@@ -47,9 +47,11 @@ class _AuthScreenState extends State<AuthScreen> {
   void _submit() {
     if (!_form.currentState!.validate()) return;
     final auth = context.read<AuthService>();
-    _run(() => _register
-        ? auth.register(_name.text, _email.text, _password.text)
-        : auth.signInWithEmail(_email.text, _password.text));
+    _run(
+      () => _register
+          ? auth.register(_name.text, _email.text, _password.text)
+          : auth.signInWithEmail(_email.text, _password.text),
+    );
   }
 
   void _reset() {
@@ -101,21 +103,24 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    Text(context.tr('appName'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.displaySmall?.copyWith(color: cs.onSurface)),
+                    Text(
+                      context.tr('appName'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.displaySmall?.copyWith(color: cs.onSurface),
+                    ),
                     const SizedBox(height: 6),
-                    Text(context.tr('tagline'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
+                    Text(
+                      context.tr('tagline'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                     const SizedBox(height: 32),
                     if (_register) ...[
                       TextFormField(
                         controller: _name,
                         textCapitalization: TextCapitalization.words,
                         decoration: InputDecoration(labelText: context.tr('name')),
-                        validator: (v) =>
-                            (v ?? '').trim().isEmpty ? context.tr('errRequired') : null,
+                        validator: (v) => (v ?? '').trim().isEmpty ? context.tr('errRequired') : null,
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -124,8 +129,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       keyboardType: TextInputType.emailAddress,
                       autofillHints: const [AutofillHints.email],
                       decoration: InputDecoration(labelText: context.tr('email')),
-                      validator: (v) =>
-                          (v ?? '').contains('@') ? null : context.tr('errInvalidEmail'),
+                      validator: (v) => (v ?? '').contains('@') ? null : context.tr('errInvalidEmail'),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -139,8 +143,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           onPressed: () => setState(() => _obscure = !_obscure),
                         ),
                       ),
-                      validator: (v) =>
-                          (v ?? '').length < 6 ? context.tr('errShortPassword') : null,
+                      validator: (v) => (v ?? '').length < 6 ? context.tr('errShortPassword') : null,
                       onFieldSubmitted: (_) => _submit(),
                     ),
                     const SizedBox(height: 20),
@@ -148,29 +151,22 @@ class _AuthScreenState extends State<AuthScreen> {
                       onPressed: _busy ? null : _submit,
                       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
                       child: _busy
-                          ? const SizedBox(
-                              width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                           : Text(context.tr(_register ? 'signUp' : 'signIn')),
                     ),
                     if (!_register)
-                      TextButton(
-                        onPressed: _busy ? null : _reset,
-                        child: Text(context.tr('forgotPassword')),
-                      ),
+                      TextButton(onPressed: _busy ? null : _reset, child: Text(context.tr('forgotPassword'))),
                     const SizedBox(height: 8),
-                    Row(children: [
-                      const Expanded(child: Divider()),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(context.tr('or')),
-                      ),
-                      const Expanded(child: Divider()),
-                    ]),
+                    Row(
+                      children: [
+                        const Expanded(child: Divider()),
+                        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(context.tr('or'))),
+                        const Expanded(child: Divider()),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _run(() => context.read<AuthService>().signInWithGoogle()),
+                      onPressed: _busy ? null : () => _run(() => context.read<AuthService>().signInWithGoogle()),
                       icon: const Icon(Icons.account_circle_outlined),
                       label: Text(context.tr('signInGoogle')),
                       style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),

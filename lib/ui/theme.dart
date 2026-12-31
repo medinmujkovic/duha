@@ -55,15 +55,25 @@ class AppTheme {
 
     final base = ThemeData(useMaterial3: true, colorScheme: cs, brightness: b, fontFamily: 'Inter');
     final bt = base.textTheme;
-    TextStyle disp(TextStyle? s, double size, FontWeight w, double ls) =>
-        (s ?? const TextStyle()).copyWith(fontFamily: display, fontSize: size, fontWeight: w, letterSpacing: ls, height: 1.12);
+    TextStyle disp(TextStyle? s, double size, FontWeight w, double ls) => (s ?? const TextStyle()).copyWith(
+      fontFamily: display,
+      fontSize: size,
+      fontWeight: w,
+      letterSpacing: ls,
+      height: 1.12,
+    );
     final text = bt.copyWith(
       displaySmall: disp(bt.displaySmall, 40, FontWeight.w800, -1.2),
       headlineLarge: disp(bt.headlineLarge, 34, FontWeight.w800, -1),
       headlineMedium: disp(bt.headlineMedium, 30, FontWeight.w700, -0.8),
       headlineSmall: disp(bt.headlineSmall, 24, FontWeight.w700, -0.5),
       titleLarge: disp(bt.titleLarge, 21, FontWeight.w700, -0.3),
-      titleMedium: bt.titleMedium?.copyWith(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.2, height: 1.3),
+      titleMedium: bt.titleMedium?.copyWith(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
+        height: 1.3,
+      ),
       titleSmall: bt.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: -0.1),
       bodyLarge: bt.bodyLarge?.copyWith(fontSize: 16, height: 1.4, letterSpacing: -0.1),
       bodyMedium: bt.bodyMedium?.copyWith(fontSize: 15, height: 1.4, letterSpacing: -0.05),
@@ -88,13 +98,15 @@ class AppTheme {
           success: dark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
         ),
       ],
-      pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
-      }),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: _QuickFadeForwards(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: _QuickFadeForwards(),
+          TargetPlatform.linux: _QuickFadeForwards(),
+        },
+      ),
       appBarTheme: AppBarTheme(
         centerTitle: false,
         elevation: 0,
@@ -218,15 +230,16 @@ class AppTheme {
       switchTheme: SwitchThemeData(
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
         trackColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? t.primary : t.surfaceHigh),
-        thumbColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? t.onPrimary : t.muted),
+          (s) => s.contains(WidgetState.selected) ? t.primary : t.surfaceHigh,
+        ),
+        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.onPrimary : t.muted),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           side: WidgetStatePropertyAll(BorderSide(color: t.outline)),
           backgroundColor: WidgetStateProperty.resolveWith(
-              (s) => s.contains(WidgetState.selected) ? container : Colors.transparent),
+            (s) => s.contains(WidgetState.selected) ? container : Colors.transparent,
+          ),
           textStyle: WidgetStatePropertyAll(text.labelLarge),
         ),
       ),
@@ -237,4 +250,13 @@ class AppTheme {
       ),
     );
   }
+}
+
+/// Prelaz između ekrana kao na Androidu, ali kraći: Flutterovih 450 ms
+/// djeluje sporo kad se otvara chat ili detalji zadatka.
+class _QuickFadeForwards extends FadeForwardsPageTransitionsBuilder {
+  const _QuickFadeForwards();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 260);
 }

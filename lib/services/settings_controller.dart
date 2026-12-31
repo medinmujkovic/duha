@@ -7,10 +7,7 @@ import '../ui/palette.dart';
 class SettingsController extends ChangeNotifier {
   SettingsController(this._prefs) {
     _lang = _prefs.getString('lang') ?? _systemLang();
-    _theme = ThemeMode.values.firstWhere(
-      (m) => m.name == _prefs.getString('theme'),
-      orElse: () => ThemeMode.system,
-    );
+    _theme = ThemeMode.values.firstWhere((m) => m.name == _prefs.getString('theme'), orElse: () => ThemeMode.system);
     _reminders = _prefs.getBool('reminders') ?? true;
     _reminderMinutes = _prefs.getInt('reminderMinutes') ?? 60;
     _palette = DuhaPalette.byId(_prefs.getString('palette'));
@@ -69,8 +66,7 @@ class SettingsController extends ChangeNotifier {
   }
 
   /// Kad je korisnik zadnji put otvorio chat (za oznaku nepročitanih poruka).
-  DateTime chatSeen(String key) =>
-      DateTime.fromMillisecondsSinceEpoch(_prefs.getInt('seen_$key') ?? 0);
+  DateTime chatSeen(String key) => DateTime.fromMillisecondsSinceEpoch(_prefs.getInt('seen_$key') ?? 0);
 
   Future<void> markChatSeen(String key) async {
     await _prefs.setInt('seen_$key', DateTime.now().millisecondsSinceEpoch);

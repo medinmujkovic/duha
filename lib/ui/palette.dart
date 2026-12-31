@@ -167,8 +167,7 @@ class DuhaPalette {
 
   static const all = [tirkiz, sljiva, ponoc, zora];
 
-  static DuhaPalette byId(String? id) =>
-      all.firstWhere((p) => p.id == id, orElse: () => tirkiz);
+  static DuhaPalette byId(String? id) => all.firstWhere((p) => p.id == id, orElse: () => tirkiz);
 }
 
 /// Dodatne boje teme dostupne svim ekranima: `context.duha`.

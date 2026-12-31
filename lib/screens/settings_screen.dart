@@ -7,10 +7,12 @@ import '../services/app_data.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_controller.dart';
+import '../ui/app_icons.dart';
 import '../ui/helpers.dart';
 import '../ui/palette_picker.dart';
 import 'contacts_screen.dart';
 import 'stats_screen.dart';
+import 'tags_screen.dart';
 
 bool get isPhoneOs =>
     !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
@@ -21,16 +23,18 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _editName(BuildContext context) async {
     final data = context.read<AppData>();
     final auth = context.read<AuthService>();
-    final name = await promptText(context,
-        title: context.tr('displayName'),
-        label: context.tr('name'),
-        initial: data.displayName,
-        capitalization: TextCapitalization.words);
+    final name = await promptText(
+      context,
+      title: context.tr('displayName'),
+      label: context.tr('name'),
+      initial: data.displayName,
+      capitalization: TextCapitalization.words,
+    );
     if (name == null || name.isEmpty || !context.mounted) return;
     data.setDisplayName(name);
     fire(context, () async {
       await auth.updateDisplayName(name);
-      await data.repo.updateDisplayName(data.uid, name, data.spaces);
+      await data.repo.updateDisplayName(data.uid, name, data.projects);
     });
   }
 
@@ -48,9 +52,9 @@ class SettingsScreen extends StatelessWidget {
     }
 
     Widget card(List<Widget> children) => AppCard(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-        );
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    );
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('settings'))),
@@ -60,6 +64,28 @@ class SettingsScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.only(bottom: 40),
             children: [
+              // Na iPhoneu u Safariju: kako dodati Duhu na početni ekran.
+              if (kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                AppCard(
+                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.ios_share_rounded),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(context.tr('installIosTitle'), style: tt.titleSmall),
+                            const SizedBox(height: 4),
+                            Text(context.tr('installIosSteps'), style: tt.bodyMedium),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               SectionHeader(context.tr('profile')),
               card([
                 ListTile(
@@ -89,9 +115,21 @@ class SettingsScreen extends StatelessWidget {
                 child: SegmentedButton<ThemeMode>(
                   showSelectedIcon: false,
                   segments: [
-                    ButtonSegment(value: ThemeMode.system, icon: const Icon(Icons.brightness_auto_rounded, size: 18), label: FitText(context.tr('themeSystem'))),
-                    ButtonSegment(value: ThemeMode.light, icon: const Icon(Icons.light_mode_rounded, size: 18), label: FitText(context.tr('themeLight'))),
-                    ButtonSegment(value: ThemeMode.dark, icon: const Icon(Icons.dark_mode_rounded, size: 18), label: FitText(context.tr('themeDark'))),
+                    ButtonSegment(
+                      value: ThemeMode.system,
+                      icon: const Icon(Icons.brightness_auto_rounded, size: 18),
+                      label: FitText(context.tr('themeSystem')),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.light,
+                      icon: const Icon(Icons.light_mode_rounded, size: 18),
+                      label: FitText(context.tr('themeLight')),
+                    ),
+                    ButtonSegment(
+                      value: ThemeMode.dark,
+                      icon: const Icon(Icons.dark_mode_rounded, size: 18),
+                      label: FitText(context.tr('themeDark')),
+                    ),
                   ],
                   selected: {s.themeMode},
                   onSelectionChanged: (v) => s.setTheme(v.first),
@@ -121,9 +159,7 @@ class SettingsScreen extends StatelessWidget {
                       value: minuteOptions.contains(s.reminderMinutes) ? s.reminderMinutes : 60,
                       underline: const SizedBox(),
                       onChanged: s.remindersEnabled ? (v) => s.setReminderMinutes(v ?? 60) : null,
-                      items: [
-                        for (final m in minuteOptions) DropdownMenuItem(value: m, child: Text(minutesLabel(m))),
-                      ],
+                      items: [for (final m in minuteOptions) DropdownMenuItem(value: m, child: Text(minutesLabel(m)))],
                     ),
                   ),
                 ]),
@@ -135,6 +171,12 @@ class SettingsScreen extends StatelessWidget {
                   title: Text(context.tr('stats')),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+                ),
+                ListTile(
+                  leading: const Icon(AppIcons.tag),
+                  title: Text(context.tr('tagsManage')),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TagsScreen())),
                 ),
                 ListTile(
                   leading: const Icon(Icons.people_alt_rounded),

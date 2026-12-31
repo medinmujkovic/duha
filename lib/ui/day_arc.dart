@@ -78,65 +78,66 @@ class _DayHeaderState extends State<DayHeader> {
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(28),
-        gradient: LinearGradient(
-          colors: duha.hero,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        gradient: LinearGradient(colors: duha.hero, begin: Alignment.topLeft, end: Alignment.bottomRight),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(22, 18, 12, 18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-              child: Text(widget.date,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tt.labelLarge?.copyWith(color: Colors.white.withValues(alpha: 0.82))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(widget.date, style: tt.labelLarge?.copyWith(color: Colors.white.withValues(alpha: 0.82))),
+                ),
+                ?widget.trailing,
+              ],
             ),
-            ?widget.trailing,
-          ]),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: Text(widget.greeting,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: tt.headlineLarge?.copyWith(color: Colors.white)),
-          ),
-          // Luk dana u vlastitom pojasu, ispod pozdrava, da ništa ne prekriva.
-          Padding(
-            padding: const EdgeInsets.only(right: 10, top: 10),
-            child: SizedBox(
-              height: 64,
-              width: double.infinity,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: reduce ? target : 0, end: target),
-                duration: const Duration(milliseconds: 1400),
-                curve: Curves.easeOutCubic,
-                builder: (context, t, _) => CustomPaint(
-                  painter: _ArcPainter(t: t, sun: duha.accent, night: night),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Text(widget.greeting, style: tt.headlineLarge?.copyWith(color: Colors.white)),
+            ),
+            // Luk dana u vlastitom pojasu, ispod pozdrava, da ništa ne prekriva.
+            Padding(
+              padding: const EdgeInsets.only(right: 10, top: 10),
+              child: SizedBox(
+                height: 64,
+                width: double.infinity,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: reduce ? target : 0, end: target),
+                  duration: const Duration(milliseconds: 1400),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, t, _) => CustomPaint(
+                    painter: _ArcPainter(t: t, sun: duha.accent, night: night),
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Expanded(
-              child: Text(widget.progressText,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: tt.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.progressText,
+                    style: tt.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Tooltip(
+                  message: context.tr('stats'),
+                  child: GestureDetector(
+                    onTap: widget.onProgressTap,
+                    child: _Ring(value: widget.progress),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
             ),
-            const SizedBox(width: 12),
-            Tooltip(
-              message: context.tr('stats'),
-              child: GestureDetector(onTap: widget.onProgressTap, child: _Ring(value: widget.progress)),
-            ),
-            const SizedBox(width: 10),
-          ]),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -183,7 +184,10 @@ class _ArcPainter extends CustomPainter {
     );
 
     final angle = math.pi + t * math.pi;
-    final c = Offset(rect.center.dx + rect.width / 2 * math.cos(angle), rect.center.dy + rect.height / 2 * math.sin(angle));
+    final c = Offset(
+      rect.center.dx + rect.width / 2 * math.cos(angle),
+      rect.center.dy + rect.height / 2 * math.sin(angle),
+    );
     if (night) {
       canvas.saveLayer(Rect.fromCircle(center: c, radius: 14), Paint());
       canvas.drawCircle(c, 9, Paint()..color = Colors.white.withValues(alpha: 0.9));
@@ -215,19 +219,24 @@ class _Ring extends StatelessWidget {
         tween: Tween(begin: 0, end: value.clamp(0, 1).toDouble()),
         duration: const Duration(milliseconds: 700),
         curve: Curves.easeOutCubic,
-        builder: (context, v, _) => Stack(fit: StackFit.expand, children: [
-          CircularProgressIndicator(
-            value: v,
-            strokeWidth: 5,
-            strokeCap: StrokeCap.round,
-            color: Colors.white,
-            backgroundColor: Colors.white.withValues(alpha: 0.22),
-          ),
-          Center(
-            child: Text('${(v * 100).round()}%',
-                style: tt.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
-          ),
-        ]),
+        builder: (context, v, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            CircularProgressIndicator(
+              value: v,
+              strokeWidth: 5,
+              strokeCap: StrokeCap.round,
+              color: Colors.white,
+              backgroundColor: Colors.white.withValues(alpha: 0.22),
+            ),
+            Center(
+              child: Text(
+                '${(v * 100).round()}%',
+                style: tt.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

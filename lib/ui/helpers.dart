@@ -8,7 +8,8 @@ import '../l10n/strings.dart';
 import 'habit_widgets.dart';
 import 'palette.dart';
 import '../logic/task_logic.dart';
-import '../models/space.dart';
+import '../models/activity.dart';
+import '../models/project.dart';
 import '../models/task.dart';
 
 /// Pokreće radnju nad bazom bez blokiranja interfejsa i prikazuje grešku
@@ -32,15 +33,16 @@ String friendlyError(String lang, Object e) {
       'email-already-in-use' => 'authEmailInUse',
       'invalid-email' => 'authInvalidEmail',
       'weak-password' => 'authWeakPassword',
-      'wrong-password' || 'invalid-credential' || 'user-not-found' || 'INVALID_LOGIN_CREDENTIALS' =>
-        'authWrongPassword',
+      'wrong-password' ||
+      'invalid-credential' ||
+      'user-not-found' ||
+      'INVALID_LOGIN_CREDENTIALS' => 'authWrongPassword',
       'too-many-requests' => 'authTooMany',
       'network-request-failed' => 'authNetwork',
       'user-disabled' => 'authDisabled',
       'operation-not-allowed' => 'authNotEnabled',
       'app-not-authorized' || 'invalid-cert-hash' || 'missing-client-identifier' => 'authGoogleSetup',
-      'popup-closed-by-user' || 'web-context-canceled' || 'canceled' || 'cancelled-popup-request' =>
-        'authCanceled',
+      'popup-closed-by-user' || 'web-context-canceled' || 'canceled' || 'cancelled-popup-request' => 'authCanceled',
       _ => null,
     };
     if (key != null) return AppStrings.of(lang, key);
@@ -53,10 +55,15 @@ String friendlyError(String lang, Object e) {
   return AppStrings.of(lang, 'error', {'msg': msg});
 }
 
+/// Koliko dugo se kratka poruka vidi.
+const snackDuration = Duration(seconds: 4);
+
+/// Kratka poruka na dnu ekrana. Nestaje sama i kad ima dugme (npr. "Poništi");
+/// Flutter je inače ostavlja dok se dugme ne pritisne.
 void showSnack(BuildContext context, String text, {SnackBarAction? action}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text), action: action));
+    ..showSnackBar(SnackBar(content: Text(text), action: action, persist: false, duration: snackDuration));
 }
 
 String formatDue(BuildContext context, DateTime due, bool hasTime) {
@@ -98,53 +105,47 @@ String formatDate(BuildContext context, DateTime d) =>
 String formatTime(BuildContext context, DateTime d) => DateFormat.Hm(context.lang).format(d);
 
 Color priorityColor(int p, ColorScheme cs) => switch (p) {
-      3 => const Color(0xFFE5484D),
-      2 => const Color(0xFFF76B15),
-      1 => cs.primary,
-      _ => cs.outline,
-    };
+  3 => const Color(0xFFE5484D),
+  2 => const Color(0xFFF76B15),
+  1 => cs.primary,
+  _ => cs.outline,
+};
 
-String priorityLabel(BuildContext context, int p) => context.tr(const [
-      'priorityLow',
-      'priorityMedium',
-      'priorityHigh',
-      'priorityUrgent',
-    ][p.clamp(0, 3).toInt()]);
+String priorityLabel(BuildContext context, int p) =>
+    context.tr(const ['priorityLow', 'priorityMedium', 'priorityHigh', 'priorityUrgent'][p.clamp(0, 3).toInt()]);
 
 String typeLabel(BuildContext context, TaskType t) => context.tr(switch (t) {
-      TaskType.single => 'typeSingle',
-      TaskType.shared => 'typeShared',
-      TaskType.anyone => 'typeAnyone',
-    });
+  TaskType.single => 'typeSingle',
+  TaskType.shared => 'typeShared',
+  TaskType.anyone => 'typeAnyone',
+});
 
-String recurrenceLabel(BuildContext context, Recurrence r, {int every = 1, List<int> days = const []}) =>
-    switch (r) {
-      Recurrence.none => context.tr('repeatNone'),
-      Recurrence.daily => context.tr('repeatDaily'),
-      Recurrence.weekdays => context.tr('repeatWeekdays'),
-      Recurrence.weekly => context.tr('repeatWeekly'),
-      Recurrence.days => days.isEmpty
-          ? context.tr('repeatWeekly')
-          : context.tr('repeatOnDays', {'days': weekdaysLabel(context, days)}),
-      Recurrence.interval => context.tr('repeatEveryN', {'n': '$every'}),
-      Recurrence.monthly => context.tr('repeatMonthly'),
-    };
+String recurrenceLabel(BuildContext context, Recurrence r, {int every = 1, List<int> days = const []}) => switch (r) {
+  Recurrence.none => context.tr('repeatNone'),
+  Recurrence.daily => context.tr('repeatDaily'),
+  Recurrence.weekdays => context.tr('repeatWeekdays'),
+  Recurrence.weekly => context.tr('repeatWeekly'),
+  Recurrence.days =>
+    days.isEmpty ? context.tr('repeatWeekly') : context.tr('repeatOnDays', {'days': weekdaysLabel(context, days)}),
+  Recurrence.interval => context.tr('repeatEveryN', {'n': '$every'}),
+  Recurrence.monthly => context.tr('repeatMonthly'),
+};
 
 /// Ponavljanje zadatka kao tekst, npr. "Svakih 3 dana" ili "pon, sri".
 String taskRecurrence(BuildContext context, TaskItem t) =>
     recurrenceLabel(context, t.recurrence, every: t.repeatEvery, days: t.repeatDays);
 
 String statusLabel(BuildContext context, TaskStatus s) => context.tr(switch (s) {
-      TaskStatus.todo => 'statusTodo',
-      TaskStatus.inProgress => 'statusInProgress',
-      TaskStatus.done => 'statusDone',
-    });
+  TaskStatus.todo => 'statusTodo',
+  TaskStatus.inProgress => 'statusInProgress',
+  TaskStatus.done => 'statusDone',
+});
 
 String roleLabel(BuildContext context, MemberRole r) => context.tr(switch (r) {
-      MemberRole.owner => 'roleOwner',
-      MemberRole.admin => 'roleAdmin',
-      MemberRole.member => 'roleMember',
-    });
+  MemberRole.owner => 'roleOwner',
+  MemberRole.admin => 'roleAdmin',
+  MemberRole.member => 'roleMember',
+});
 
 String activityText(BuildContext context, Activity a) =>
     context.tr('act_${a.action}', {'actor': a.actorName, 'task': a.taskTitle ?? ''});
@@ -195,11 +196,7 @@ class MemberAvatar extends StatelessWidget {
             ? Icon(Icons.check_rounded, size: radius * 1.1, color: cs.onPrimary)
             : Text(
                 initials(name),
-                style: TextStyle(
-                  fontSize: radius * 0.78,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(fontSize: radius * 0.78, color: Colors.white, fontWeight: FontWeight.w700),
               ),
       ),
     );
@@ -207,37 +204,41 @@ class MemberAvatar extends StatelessWidget {
 }
 
 class SectionHeader extends StatelessWidget {
-  const SectionHeader(this.text, {super.key, this.color, this.trailing, this.count});
+  const SectionHeader(this.text, {super.key, this.color, this.trailing, this.count, this.padding});
 
   final String text;
   final Color? color;
   final Widget? trailing;
   final int? count;
 
+  /// Zadano 20 lijevo, kao i ostali sadržaj ekrana.
+  final EdgeInsetsGeometry? padding;
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final c = color ?? t.colorScheme.onSurface;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 26, 16, 8),
+      padding: padding ?? const EdgeInsets.fromLTRB(20, 26, 16, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          // Naslov se prelama u drugi red umjesto da se skrati s "...".
           Flexible(
             child: Text(
               text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c),
             ),
           ),
           if (count != null) ...[
             const SizedBox(width: 8),
-            Text('$count',
-                style: t.textTheme.titleMedium?.copyWith(
-                  color: t.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-                  fontWeight: FontWeight.w500,
-                )),
+            Text(
+              '$count',
+              style: t.textTheme.titleMedium?.copyWith(
+                color: t.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
           const Spacer(),
           ?trailing,
@@ -270,33 +271,38 @@ class EmptyState extends StatelessWidget {
               SizedBox(
                 width: 120,
                 height: 120,
-                child: Stack(alignment: Alignment.center, children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [hero.first.withValues(alpha: 0.16), hero.last.withValues(alpha: 0.06)],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [hero.first.withValues(alpha: 0.16), hero.last.withValues(alpha: 0.06)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
                       ),
                     ),
-                  ),
-                  Positioned(
-                    top: 20,
-                    right: 22,
-                    child: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(color: context.duha.accent, shape: BoxShape.circle),
+                    Positioned(
+                      top: 20,
+                      right: 22,
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(color: context.duha.accent, shape: BoxShape.circle),
+                      ),
                     ),
-                  ),
-                  Icon(icon, size: 48, color: cs.primary),
-                ]),
+                    Icon(icon, size: 48, color: cs.primary),
+                  ],
+                ),
               ),
               const SizedBox(height: 20),
-              Text(text,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant)),
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+              ),
               if (action != null) ...[const SizedBox(height: 22), action!],
             ],
           ),
@@ -334,22 +340,17 @@ class AppCard extends StatelessWidget {
 
 /// Zaglavlje glavnog ekrana: veliki naslov poravnat lijevo.
 AppBar pageBar(BuildContext context, String title, {List<Widget>? actions}) => AppBar(
-      toolbarHeight: 76,
-      title: Text(title,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface)),
-      actions: [...?actions, const SizedBox(width: 8)],
-    );
+  toolbarHeight: 76,
+  title: Text(
+    title,
+    style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface),
+  ),
+  actions: [...?actions, const SizedBox(width: 8)],
+);
 
 /// Animirani krug napretka s tekstom u sredini.
 class ProgressRing extends StatelessWidget {
-  const ProgressRing({
-    super.key,
-    required this.value,
-    this.size = 56,
-    this.stroke = 6,
-    this.color,
-    this.child,
-  });
+  const ProgressRing({super.key, required this.value, this.size = 56, this.stroke = 6, this.color, this.child});
 
   final double value;
   final double size;
@@ -409,10 +410,7 @@ Future<String?> promptText(
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('cancel'))),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-          child: Text(okLabel ?? ctx.tr('save')),
-        ),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(okLabel ?? ctx.tr('save'))),
       ],
     ),
   );
@@ -429,7 +427,8 @@ Future<bool> confirm(BuildContext context, String text, {String? okLabel, bool d
           style: danger
               ? FilledButton.styleFrom(
                   backgroundColor: Theme.of(ctx).colorScheme.error,
-                  foregroundColor: Theme.of(ctx).colorScheme.onError)
+                  foregroundColor: Theme.of(ctx).colorScheme.onError,
+                )
               : null,
           onPressed: () => Navigator.pop(ctx, true),
           child: Text(okLabel ?? ctx.tr('ok')),
@@ -502,8 +501,10 @@ class FitText extends StatelessWidget {
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) =>
-      FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: style, maxLines: 1, softWrap: false));
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(text, style: style, maxLines: 1, softWrap: false),
+  );
 }
 
 /// Trajanje u minutama kao tekst, npr. "1 h 25 min".
@@ -514,10 +515,10 @@ String formatMinutes(BuildContext context, int m) {
   return '${context.tr('hours', {'n': '$h'})} ${context.tr('minutes', {'n': '$r'})}';
 }
 
-/// Poziv u grupu preko Vibera, WhatsAppa, e-maila (sistemsko dijeljenje).
+/// Poziv u projekat preko Vibera, WhatsAppa, e-maila (sistemsko dijeljenje).
 /// Ako dijeljenje nije dostupno, tekst se kopira.
-Future<void> shareInvite(BuildContext context, Space s) async {
-  final text = context.tr('inviteText', {'name': s.name, 'code': s.inviteCode ?? ''});
+Future<void> shareInvite(BuildContext context, Project p, String code) async {
+  final text = context.tr('inviteText', {'name': p.name, 'code': code});
   final copied = context.tr('copied');
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
@@ -526,4 +527,126 @@ Future<void> shareInvite(BuildContext context, Space s) async {
     await Clipboard.setData(ClipboardData(text: text));
     messenger?.showSnackBar(SnackBar(content: Text(copied)));
   }
+}
+
+/// Razmak lijevo i desno za sadržaj ekrana, isti svugdje.
+const pagePadding = 20.0;
+
+/// Znak projekta: emoji (ili ikona) na podlozi boje projekta.
+class ProjectBadge extends StatelessWidget {
+  const ProjectBadge({super.key, required this.project, this.size = 40});
+
+  final Project project;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(project.colorValue);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(size * 0.32),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: project.emoji.isNotEmpty
+          ? Text(project.emoji, style: TextStyle(fontSize: size * 0.5))
+          : Icon(project.isInbox ? Icons.inbox_rounded : Icons.folder_rounded, color: color, size: size * 0.55),
+    );
+  }
+}
+
+/// Naziv projekta za prikaz (Inbox je uvijek "Inbox" na jeziku aplikacije).
+String projectName(BuildContext context, Project p) => p.isInbox ? context.tr('inbox') : p.name;
+
+/// Isto dugme "+" na svim ekranima: gradijent teme, isti oblik i sjena.
+class AddFab extends StatelessWidget {
+  const AddFab({super.key, required this.onPressed, required this.tooltip, this.heroTag});
+
+  final VoidCallback? onPressed;
+  final String tooltip;
+  final Object? heroTag;
+
+  @override
+  Widget build(BuildContext context) {
+    final hero = context.duha.hero;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          elevation: 6,
+          shadowColor: hero.first.withValues(alpha: 0.5),
+          child: Ink(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(colors: hero, begin: Alignment.topLeft, end: Alignment.bottomRight),
+            ),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onPressed,
+              child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mala oznaka svojstva: ikona i tekst (rok, oznaka, procjena...).
+class PropertyChip extends StatelessWidget {
+  const PropertyChip({super.key, required this.icon, required this.text, this.color, this.onTap, this.leading});
+
+  final IconData icon;
+  final String text;
+  final Color? color;
+  final VoidCallback? onTap;
+
+  /// Umjesto ikone (npr. emoji oznake).
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final c = color ?? cs.onSurfaceVariant;
+    return Material(
+      color: c.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              leading ?? Icon(icon, size: 16, color: c),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(text, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Procjena trajanja kao kratak tekst ("30 min", "1 h 30 min").
+String estimateLabel(BuildContext context, int minutes) => formatMinutes(context, minutes);
+
+/// Podsjetnik kao tekst ("U vrijeme roka", "15 min prije", "1 dan prije").
+String reminderLabel(BuildContext context, int minutesBefore) {
+  if (minutesBefore == 0) return context.tr('reminderAtTime');
+  if (minutesBefore % 1440 == 0) return context.tr('reminderDays', {'n': '${minutesBefore ~/ 1440}'});
+  return context.tr('reminderBefore', {'time': formatMinutes(context, minutesBefore)});
 }

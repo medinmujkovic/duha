@@ -20,13 +20,11 @@ class AuthService {
 
   Future<void> register(String name, String email, String password) async {
     pendingName = name.trim();
-    final cred =
-        await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+    final cred = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
     await cred.user?.updateDisplayName(name.trim());
   }
 
-  Future<void> sendPasswordReset(String email) =>
-      _auth.sendPasswordResetEmail(email: email.trim());
+  Future<void> sendPasswordReset(String email) => _auth.sendPasswordResetEmail(email: email.trim());
 
   Future<void> signInWithGoogle() async {
     final provider = GoogleAuthProvider()..addScope('email');
@@ -37,8 +35,7 @@ class AuthService {
     }
   }
 
-  Future<void> updateDisplayName(String name) async =>
-      _auth.currentUser?.updateDisplayName(name);
+  Future<void> updateDisplayName(String name) async => _auth.currentUser?.updateDisplayName(name);
 
   Future<void> signOut() => _auth.signOut();
 

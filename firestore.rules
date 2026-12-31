@@ -18,7 +18,12 @@ service cloud.firestore {
     function isManager(spaceId) {
       return isMember(spaceId) && spaceData(spaceId).roles[me()] in ['owner', 'admin'];
     }
-    // Stanje nakon cijelog paketa upisa (npr. grupa i kod se prave zajedno).
+    // Član prema stanju nakon cijelog paketa upisa (projekat i njegovi prvi
+    // zadaci iz šablona prave se zajedno).
+    function isMemberAfter(spaceId) {
+      return signedIn() && me() in getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data.memberIds;
+    }
+    // Stanje nakon cijelog paketa upisa (npr. projekat i kod se prave zajedno).
     function isManagerAfter(spaceId) {
       let d = getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data;
       return signedIn() && me() in d.memberIds && d.roles[me()] in ['owner', 'admin'];
@@ -43,7 +48,9 @@ service cloud.firestore {
       allow delete: if isManager(resource.data.spaceId);
     }
 
-    // ---------- Prostori (lični i grupe) ----------
+    // ---------- Projekti i Inbox ----------
+    // Kolekcija se zove "spaces", a tip 'personal' je Inbox i 'group' projekat,
+    // kao u ranijoj verziji, da postojeći podaci ostanu ispravni.
     match /spaces/{spaceId} {
 
       function managerUpdate() {
@@ -84,6 +91,20 @@ service cloud.firestore {
           && changed().hasOnly(['memberIds', 'roles', 'memberNames']);
       }
 
+      // Brojači zadataka (ukupno i završeno) mijenja svaki član.
+      function counters() {
+        return me() in resource.data.memberIds
+          && changed().hasOnly(['taskCount', 'doneCount']);
+      }
+
+      // Sekcije (dodavanje, preimenovanje, redoslijed) mijenja svaki član.
+      function sectionsOnly() {
+        return me() in resource.data.memberIds
+          && changed().hasOnly(['sections'])
+          && request.resource.data.sections is list
+          && request.resource.data.sections.size() <= 50;
+      }
+
       // Promjena vlastitog imena.
       function ownName() {
         return me() in resource.data.memberIds
@@ -104,44 +125,28 @@ service cloud.firestore {
         );
 
       allow update: if signedIn()
-        && (managerUpdate() || joinSelf() || leaveSelf() || ownName());
+        && (managerUpdate() || joinSelf() || leaveSelf() || ownName() || counters() || sectionsOnly());
 
       allow delete: if signedIn()
         && resource.data.ownerId == me()
         && resource.data.type == 'group';
 
-      // ---------- Projekti ----------
-      match /projects/{projectId} {
+      // ---------- Projekti unutar grupe iz ranije verzije ----------
+      // Sada su to sekcije; čitaju se jednom pri prelasku, a novi se ne prave.
+      match /projects/{legacyId} {
         allow read: if isMember(spaceId);
-        allow create: if isMember(spaceId) && request.resource.data.createdBy == me();
-        // Brojače zadataka (ukupno/završeno) ažurira svaki član; ostalo autor ili administrator.
-        allow update: if isMember(spaceId) && (
-          resource.data.createdBy == me()
-          || isManager(spaceId)
-          || changed().hasOnly(['taskCount', 'doneCount'])
-        );
-        allow delete: if isMember(spaceId)
-          && (resource.data.createdBy == me() || isManager(spaceId));
-
-        // Chat projekta
+        allow delete: if isManager(spaceId);
         match /messages/{messageId} {
           allow read: if isMember(spaceId);
-          allow create: if isMember(spaceId)
-            && request.resource.data.authorId == me()
-            && request.resource.data.text is string
-            && request.resource.data.text.size() > 0
-            && request.resource.data.text.size() <= 4000;
-          // Reakcije smije mijenjati svaki član, ali ništa drugo u poruci.
-          allow update: if isMember(spaceId) && changed().hasOnly(['reactions']);
-          allow delete: if isMember(spaceId)
-            && (resource.data.authorId == me() || isManager(spaceId));
+          allow delete: if isManager(spaceId);
         }
       }
 
       // ---------- Zadaci ----------
       match /tasks/{taskId} {
 
-        // Učesnik smije mijenjati samo status, svoj dio i kontrolnu listu.
+        // Učesnik smije mijenjati status, svoj dio, opis (stavke za
+        // štikliranje) i vrijednosti vlastitih polja.
         function participantUpdate() {
           let r = resource.data;
           let n = request.resource.data;
@@ -150,31 +155,29 @@ service cloud.firestore {
             || r.assigneeIds.size() == 0;
           return canAct
             && changed().hasOnly(['parts', 'status', 'completedAt', 'completedBy',
-                                  'updatedAt', 'checklist', 'commentCount', 'focusMinutes'])
+                                  'updatedAt', 'checklist', 'description', 'custom',
+                                  'commentCount', 'focusMinutes', 'subCount', 'subDone'])
             && (!('parts' in changed())
                 || n.parts.diff(r.parts).affectedKeys().hasOnly([me()]));
         }
 
-        // Svaki član smije povećati broj komentara.
-        function commentCountOnly() {
-          return changed().hasOnly(['commentCount']);
+        // Brojače komentara i podzadataka mijenja svaki član.
+        function countersOnly() {
+          return changed().hasOnly(['commentCount', 'subCount', 'subDone', 'updatedAt']);
         }
 
-        // Pri brisanju projekta zadaci ostaju, ali bez projekta.
-        function detachProject() {
-          return changed().hasOnly(['projectId', 'updatedAt'])
-            && request.resource.data.projectId == null;
-        }
-
-        // Planiranje sprinta: svaki član smije premjestiti zadatak u sprint ili backlog.
+        // Planiranje: svaki član smije premjestiti zadatak u sprint ili sekciju
+        // (polje projectId je naziv sekcije iz ranije verzije i samo se briše).
         function planning() {
-          return changed().hasOnly(['sprintId', 'updatedAt']);
+          return changed().hasOnly(['sprintId', 'sectionId', 'projectId', 'updatedAt'])
+            && !('projectId' in request.resource.data);
         }
 
         allow read: if isMember(spaceId);
 
-        allow create: if isMember(spaceId)
-          && request.resource.data.createdBy in spaceData(spaceId).memberIds
+        allow create: if isMemberAfter(spaceId)
+          && request.resource.data.createdBy
+               in getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data.memberIds
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 500;
@@ -183,8 +186,7 @@ service cloud.firestore {
           resource.data.createdBy == me()
           || isManager(spaceId)
           || participantUpdate()
-          || commentCountOnly()
-          || detachProject()
+          || countersOnly()
           || planning()
         );
 
@@ -207,7 +209,7 @@ service cloud.firestore {
         }
       }
 
-      // ---------- Navike (lični prostor) ----------
+      // ---------- Navike (Inbox) ----------
       match /habits/{habitId} {
         allow read, write: if isMember(spaceId);
       }
@@ -230,7 +232,7 @@ service cloud.firestore {
           && (resource.data.createdBy == me() || isManager(spaceId));
       }
 
-      // ---------- Chat grupe ----------
+      // ---------- Chat projekta ----------
       match /messages/{messageId} {
         allow read: if isMember(spaceId);
         allow create: if isMember(spaceId)

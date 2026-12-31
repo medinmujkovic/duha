@@ -5,24 +5,25 @@ import 'package:flutter/foundation.dart';
 import '../logic/goal_logic.dart';
 import '../logic/habit_logic.dart';
 import '../logic/task_logic.dart';
+import '../logic/task_tree.dart';
 import '../models/habit.dart';
 import '../models/message.dart';
-import '../models/space.dart';
+import '../models/activity.dart';
+import '../models/project.dart';
 import '../models/sprint.dart';
 import '../models/task.dart';
 import 'repository.dart';
 
-/// Žive podatke korisnika (prostori, zadaci, projekti, navike, ciljevi)
-/// drži na jednom mjestu, za sve ekrane, podsjetnike i obavještenja.
+// Metode pristupa bazi su proširenja (extension) u dijelovima biblioteke
+// repository; izvoz ih čini dostupnim svakom ekranu koji koristi AppData.
+export 'repository.dart';
+
+/// Žive podatke korisnika (projekti, zadaci, navike, ciljevi) drži na
+/// jednom mjestu, za sve ekrane, podsjetnike, widget i obavještenja.
 class AppData extends ChangeNotifier {
-  AppData({
-    required this.repo,
-    required this.uid,
-    required this.displayName,
-    this.email,
-    DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now {
-    _spacesSub = repo.streamMySpaces(uid).listen(_onSpaces, onError: _onError);
+  AppData({required this.repo, required this.uid, required this.displayName, this.email, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now {
+    _projectsSub = repo.streamMyProjects(uid).listen(_onProjects, onError: _onError);
     _profileWatch = _Watch<Map<String, dynamic>>(() => repo.streamProfile(uid), (p) {
       _profile = p;
       notifyListeners();
@@ -43,7 +44,7 @@ class AppData extends ChangeNotifier {
   DateTime get now => _clock();
 
   late final DateTime _startedAt = _clock();
-  StreamSubscription<List<Space>>? _spacesSub;
+  StreamSubscription<List<Project>>? _projectsSub;
   final Map<String, List<_Watch<Object?>>> _subs = {};
   final Map<String, _Watch<List<TaskItem>>> _doneTodaySubs = {};
   Timer? _midnight;
@@ -54,26 +55,32 @@ class AppData extends ChangeNotifier {
 
   final Map<String, List<TaskItem>> _open = {};
   final Map<String, List<TaskItem>> _doneToday = {};
-  final Map<String, List<Project>> _projects = {};
   final Map<String, List<Goal>> _goals = {};
   final Map<String, DateTime> _lastMessage = {};
   List<Habit> _habits = const [];
+  TaskTree? _tree;
 
   final Set<String> _reconcileTried = {};
+  final Set<String> _upgradeTried = {};
   final Set<String> _seenActivity = {};
-  final StreamController<(Space, Activity)> _events = StreamController.broadcast();
+  final StreamController<(Project, Activity)> _events = StreamController.broadcast();
 
-  List<Space> _spaces = const [];
+  List<Project> _projects = const [];
   bool _loaded = false;
   Object? error;
 
-  // ---------- Prostori ----------
+  // ---------- Projekti ----------
 
   bool get loaded => _loaded;
-  List<Space> get spaces => _spaces;
-  List<Space> get groups => _spaces.where((s) => !s.isPersonal).toList();
-  Space? get personal => _firstWhere(_spaces, (s) => s.isPersonal);
-  Space? spaceById(String id) => _firstWhere(_spaces, (s) => s.id == id);
+
+  /// Inbox i svi projekti (Inbox prvi).
+  List<Project> get projects => _projects;
+
+  /// Projekti bez Inboxa.
+  List<Project> get realProjects => _projects.where((p) => !p.isInbox).toList();
+  List<Project> get sharedProjects => _projects.where((p) => p.isShared).toList();
+  Project? get inbox => _firstWhere(_projects, (p) => p.isInbox);
+  Project? projectById(String id) => _firstWhere(_projects, (p) => p.id == id);
 
   static T? _firstWhere<T>(Iterable<T> it, bool Function(T) test) {
     for (final x in it) {
@@ -84,46 +91,76 @@ class AppData extends ChangeNotifier {
 
   /// Aktivnosti drugih koje se tiču korisnika (dodjela, spominjanje,
   /// završen zajednički zadatak), za kratko obavještenje u aplikaciji.
-  Stream<(Space, Activity)> get events => _events.stream;
+  Stream<(Project, Activity)> get events => _events.stream;
 
   // ---------- Zadaci ----------
 
-  List<TaskItem> get allOpenTasks =>
-      _open.values.expand((l) => l).toList()..sort(TaskLogic.compare);
+  /// Stablo svih otvorenih zadataka (za podzadatke i putanju).
+  TaskTree get tree => _tree ??= TaskTree(_open.values.expand((l) => l));
 
-  List<TaskItem> openIn(String spaceId) =>
-      [...(_open[spaceId] ?? const <TaskItem>[])]..sort(TaskLogic.compare);
+  List<TaskItem> get allOpenTasks => _open.values.expand((l) => l).toList()..sort(TaskLogic.compare);
 
-  List<TaskItem> get myTasks => allOpenTasks
-      .where((t) =>
-          TaskLogic.isMine(t, uid, personalSpace: spaceById(t.spaceId)?.isPersonal ?? false))
-      .toList();
+  List<TaskItem> openIn(String projectId) => [...(_open[projectId] ?? const <TaskItem>[])]..sort(TaskLogic.compare);
+
+  /// Otvoreni podzadaci, njihovi podzadaci i dalje.
+  List<TaskItem> openDescendants(TaskItem t) => tree.descendantsOf(t);
+
+  /// Putanja do zadatka: nadređeni zadaci od vrha.
+  List<TaskItem> ancestors(TaskItem t) => tree.ancestorsOf(t);
+
+  Set<String> _openIdsIn(String projectId) => {for (final t in _open[projectId] ?? const <TaskItem>[]) t.id};
+
+  /// Otvoreni zadaci koje [t] čeka.
+  List<TaskItem> blockersOf(TaskItem t) => [for (final id in t.blockedBy) ?tree.byId(t.projectId, id)];
+
+  bool isBlocked(TaskItem t) => TaskLogic.isBlocked(t, _openIdsIn(t.projectId));
+
+  /// Zadatak se tiče korisnika: u Inboxu i projektu bez drugih članova
+  /// svi zadaci, u podijeljenom projektu oni dodijeljeni njemu.
+  bool isMine(TaskItem t) => TaskLogic.isMine(t, uid, personal: !(projectById(t.projectId)?.isShared ?? false));
+
+  List<TaskItem> get myTasks => allOpenTasks.where(isMine).toList();
 
   List<TaskItem> get waitingOnOthers => allOpenTasks
-      .where((t) =>
-          t.type == TaskType.shared && t.parts[uid]?.done == true && !TaskLogic.allPartsDone(t))
+      .where((t) => t.type == TaskType.shared && t.parts[uid]?.done == true && !TaskLogic.allPartsDone(t))
       .toList();
 
-  /// Zadaci koje je korisnik završio danas (svi prostori).
+  /// Zadaci koje je korisnik završio danas (svi projekti).
   List<TaskItem> get doneToday => _doneToday.values
       .expand((l) => l)
-      .where((t) =>
-          t.completedBy == uid || (spaceById(t.spaceId)?.isPersonal ?? false))
+      .where((t) => t.completedBy == uid || !(projectById(t.projectId)?.isShared ?? false))
       .toList();
 
-  // ---------- Projekti, ciljevi, navike ----------
+  // ---------- Oznake ----------
 
-  List<Project> projectsIn(String spaceId) => _projects[spaceId] ?? const [];
-  List<Project> get allProjects => _projects.values.expand((l) => l).toList();
-  Map<String, Project> get projectMap => {for (final p in allProjects) p.id: p};
-  Project? projectById(String spaceId, String? id) =>
-      id == null ? null : _firstWhere(projectsIn(spaceId), (p) => p.id == id);
+  /// Lični stil oznake: boja i emoji (ako ih je korisnik podesio).
+  ({int color, String emoji})? tagStyle(String tag) {
+    final all = _profile['tagStyles'];
+    if (all is! Map) return null;
+    final m = all[tag];
+    if (m is! Map) return null;
+    return (color: (m['color'] as num?)?.toInt() ?? 0, emoji: (m['emoji'] ?? '').toString());
+  }
+
+  /// Sve oznake koje se koriste u otvorenim zadacima ili imaju stil.
+  List<String> get allTags {
+    final set = <String>{for (final t in allOpenTasks) ...t.tags};
+    final styles = _profile['tagStyles'];
+    if (styles is Map) set.addAll(styles.keys.map((k) => k.toString()));
+    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  // ---------- Ciljevi i navike ----------
 
   List<Goal> get allGoals => _goals.values.expand((l) => l).toList();
-  List<Goal> goalsIn(String spaceId) => _goals[spaceId] ?? const [];
+  List<Goal> goalsIn(String projectId) => _goals[projectId] ?? const [];
 
-  double goalProgress(Goal g) => GoalLogic.progress(g,
-      projects: projectMap, habits: {for (final h in _habits) h.id: h}, now: now);
+  double goalProgress(Goal g) => GoalLogic.progress(
+    g,
+    projects: {for (final p in _projects) p.id: p},
+    habits: {for (final h in _habits) h.id: h},
+    now: now,
+  );
 
   List<Habit> get habits => _habits;
   List<Habit> get habitsToday => HabitLogic.dueOn(_habits, now);
@@ -133,7 +170,7 @@ class AppData extends ChangeNotifier {
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';
 
-  static String taskKey(TaskItem t) => '${t.spaceId}/${t.id}';
+  static String taskKey(TaskItem t) => '${t.projectId}/${t.id}';
 
   /// Zadaci koje je korisnik izabrao za danas (prazno ako plan nije za danas).
   Set<String> get myDayKeys {
@@ -161,7 +198,7 @@ class AppData extends ChangeNotifier {
 
   // ---------- Chat ----------
 
-  DateTime? lastMessageAt(String spaceId) => _lastMessage[spaceId];
+  DateTime? lastMessageAt(String projectId) => _lastMessage[projectId];
 
   // ---------- Praćenje ----------
 
@@ -176,21 +213,27 @@ class AppData extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Prati jedan tok podataka prostora. Nakon greške se ponovo pretplati
+  @override
+  void notifyListeners() {
+    _tree = null;
+    super.notifyListeners();
+  }
+
+  /// Prati jedan tok podataka projekta. Nakon greške se ponovo pretplati
   /// (rastuće čekanje), a tek ako ne uspije ni tada, greška se prikaže.
-  void _watch<T>(String spaceId, Stream<T> Function() open, void Function(T) onData) {
+  void _watch<T>(String projectId, Stream<T> Function() open, void Function(T) onData) {
     final w = _Watch<T>(open, (v) {
       onData(v);
       notifyListeners();
     }, _onError);
-    (_subs[spaceId] ??= []).add(w as _Watch<Object?>);
+    (_subs[projectId] ??= []).add(w as _Watch<Object?>);
   }
 
-  void _onSpaces(List<Space> spaces) {
-    _spaces = spaces;
+  void _onProjects(List<Project> projects) {
+    _projects = projects;
     _loaded = true;
     error = null;
-    final ids = spaces.map((s) => s.id).toSet();
+    final ids = projects.map((p) => p.id).toSet();
 
     for (final id in _subs.keys.where((k) => !ids.contains(k)).toList()) {
       for (final w in _subs.remove(id)!) {
@@ -199,44 +242,51 @@ class AppData extends ChangeNotifier {
       _doneTodaySubs.remove(id)?.cancel();
       _open.remove(id);
       _doneToday.remove(id);
-      _projects.remove(id);
       _goals.remove(id);
       _lastMessage.remove(id);
     }
 
-    for (final s in spaces) {
-      // Novi prostor (upravo napravljen ili tek pridružen) pratimo tek kad
+    for (final p in projects) {
+      _upgradeIfLegacy(p);
+      // Novi projekat (upravo napravljen ili tek pridružen) pratimo tek kad
       // ga server potvrdi; ranije bi pravila odbila čitanje njegovih podataka.
-      if (_subs.containsKey(s.id) || !s.synced) continue;
-      _watch<List<TaskItem>>(s.id, () => repo.streamOpenTasks(s.id), (tasks) {
-        _open[s.id] = tasks;
+      if (_subs.containsKey(p.id) || !p.synced) continue;
+      _watch<List<TaskItem>>(p.id, () => repo.streamOpenTasks(p.id), (tasks) {
+        _open[p.id] = tasks;
         _reconcileIfNeeded(tasks);
       });
-      _watch<List<Project>>(s.id, () => repo.streamProjects(s.id), (p) => _projects[s.id] = p);
-      _watch<List<Goal>>(s.id, () => repo.streamGoals(s.id), (g) => _goals[s.id] = g);
-      if (s.isPersonal) {
-        _watch<List<Habit>>(s.id, () => repo.streamHabits(s.id), (h) => _habits = h);
+      _watch<List<Goal>>(p.id, () => repo.streamGoals(p.id), (g) => _goals[p.id] = g);
+      if (p.isInbox) {
+        _watch<List<Habit>>(p.id, () => repo.streamHabits(p.id), (h) => _habits = h);
       } else {
-        _watch<List<Activity>>(
-            s.id, () => repo.streamActivity(s.id, limit: 5), (acts) => _onActivity(s.id, acts));
-        _watch<List<Message>>(s.id, () => repo.streamMessages(s.id, limit: 1), (m) {
+        _watch<List<Activity>>(p.id, () => repo.streamActivity(p.id, limit: 5), (acts) => _onActivity(p.id, acts));
+        _watch<List<Message>>(p.id, () => repo.streamMessages(p.id, limit: 1), (m) {
           final at = m.isEmpty ? null : m.first.createdAt;
-          if (at != null) _lastMessage[s.id] = at;
+          if (at != null) _lastMessage[p.id] = at;
         });
       }
-      _subscribeDoneToday(s.id);
+      _subscribeDoneToday(p.id);
     }
     notifyListeners();
   }
 
-  void _subscribeDoneToday(String spaceId) {
-    _doneTodaySubs.remove(spaceId)?.cancel();
+  /// Projekat iz ranije verzije (bez sekcija) prebacuje se jednom.
+  void _upgradeIfLegacy(Project p) {
+    if (p.hasSections || !p.synced || !p.canManage(uid) || !_upgradeTried.add(p.id)) return;
+    repo.upgradeLegacyProject(p).catchError((Object e) => debugPrint('Upgrade failed: $e'));
+  }
+
+  void _subscribeDoneToday(String projectId) {
+    _doneTodaySubs.remove(projectId)?.cancel();
     final n = now;
-    _doneTodaySubs[spaceId] = _Watch<List<TaskItem>>(
-        () => repo.streamDoneSince(spaceId, DateTime(n.year, n.month, n.day)), (t) {
-      _doneToday[spaceId] = t;
-      notifyListeners();
-    }, _onError);
+    _doneTodaySubs[projectId] = _Watch<List<TaskItem>>(
+      () => repo.streamDoneSince(projectId, DateTime(n.year, n.month, n.day)),
+      (t) {
+        _doneToday[projectId] = t;
+        notifyListeners();
+      },
+      _onError,
+    );
   }
 
   void _scheduleMidnight() {
@@ -251,22 +301,20 @@ class AppData extends ChangeNotifier {
     });
   }
 
-  void _onActivity(String spaceId, List<Activity> acts) {
-    final space = spaceById(spaceId);
-    if (space == null) return;
+  void _onActivity(String projectId, List<Activity> acts) {
+    final project = projectById(projectId);
+    if (project == null) return;
     for (final a in acts.reversed) {
       if (!_seenActivity.add(a.id)) continue;
       final at = a.createdAt;
       if (a.actorId == uid || at == null || at.isBefore(_startedAt)) continue;
-      if (a.targetIds.contains(uid)) _events.add((space, a));
+      if (a.targetIds.contains(uid)) _events.add((project, a));
     }
   }
 
   void _reconcileIfNeeded(List<TaskItem> tasks) {
     for (final t in tasks) {
-      if (TaskLogic.needsReconcile(t) &&
-          t.assigneeIds.contains(uid) &&
-          _reconcileTried.add('${t.spaceId}/${t.id}')) {
+      if (TaskLogic.needsReconcile(t) && t.assigneeIds.contains(uid) && _reconcileTried.add(taskKey(t))) {
         repo.reconcile(t, uid, displayName).catchError((Object e) {
           debugPrint('Reconcile failed: $e');
         });
@@ -276,7 +324,7 @@ class AppData extends ChangeNotifier {
 
   @override
   void dispose() {
-    _spacesSub?.cancel();
+    _projectsSub?.cancel();
     _profileWatch?.cancel();
     _templatesWatch?.cancel();
     _midnight?.cancel();
@@ -311,18 +359,21 @@ class _Watch<T> {
 
   void _start() {
     if (_closed) return;
-    _sub = _open().listen((v) {
-      _attempt = 0;
-      _onData(v);
-    }, onError: (Object e) {
-      _sub?.cancel();
-      if (_closed) return;
-      if (_attempt >= _delays.length) {
-        _onFail(e);
-        return;
-      }
-      _retry = Timer(Duration(seconds: _delays[_attempt++]), _start);
-    });
+    _sub = _open().listen(
+      (v) {
+        _attempt = 0;
+        _onData(v);
+      },
+      onError: (Object e) {
+        _sub?.cancel();
+        if (_closed) return;
+        if (_attempt >= _delays.length) {
+          _onFail(e);
+          return;
+        }
+        _retry = Timer(Duration(seconds: _delays[_attempt++]), _start);
+      },
+    );
   }
 
   void cancel() {

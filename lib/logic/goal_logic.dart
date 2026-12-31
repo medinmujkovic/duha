@@ -1,5 +1,5 @@
 import '../models/habit.dart';
-import '../models/space.dart';
+import '../models/project.dart';
 import '../models/sprint.dart';
 import 'habit_logic.dart';
 

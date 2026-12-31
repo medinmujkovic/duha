@@ -24,6 +24,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
+      - name: Formatiranje koda
+        run: dart format --output=none --set-exit-if-changed lib test tool screenshots_test
       - name: Analiza koda (bez ijedne napomene)
         run: flutter analyze --fatal-infos
       - name: Testovi

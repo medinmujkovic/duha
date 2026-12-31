@@ -9,7 +9,6 @@ import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'services/app_data.dart';
 import 'services/auth_service.dart';
-import 'services/repository.dart';
 import 'services/settings_controller.dart';
 import 'ui/helpers.dart';
 import 'ui/theme.dart';
@@ -23,24 +22,23 @@ class DuhaApp extends StatelessWidget {
   final SettingsController settings;
   final Object? firebaseError;
 
-  static Widget materialApp(SettingsController s, {required Widget home, TransitionBuilder? builder}) =>
-      MaterialApp(
-        title: 'Duha',
-        debugShowCheckedModeBanner: false,
-        scaffoldMessengerKey: scaffoldMessengerKey,
-        locale: s.locale,
-        supportedLocales: AppStrings.supported.map(Locale.new).toList(),
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        theme: AppTheme.build(Brightness.light, s.palette),
-        darkTheme: AppTheme.build(Brightness.dark, s.palette),
-        themeMode: s.themeMode,
-        builder: builder,
-        home: home,
-      );
+  static Widget materialApp(SettingsController s, {required Widget home, TransitionBuilder? builder}) => MaterialApp(
+    title: 'Duha',
+    debugShowCheckedModeBanner: false,
+    scaffoldMessengerKey: scaffoldMessengerKey,
+    locale: s.locale,
+    supportedLocales: AppStrings.supported.map(Locale.new).toList(),
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    theme: AppTheme.build(Brightness.light, s.palette),
+    darkTheme: AppTheme.build(Brightness.dark, s.palette),
+    themeMode: s.themeMode,
+    builder: builder,
+    home: home,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -58,12 +56,14 @@ class DuhaApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider.value(value: settings),
         Provider<AuthService>.value(value: auth),
-        Provider<Repository>(create: (_) {
-          final repo = Repository();
-          repo.onWriteError = (e) => scaffoldMessengerKey.currentState
-              ?.showSnackBar(SnackBar(content: Text(e.toString())));
-          return repo;
-        }),
+        Provider<Repository>(
+          create: (_) {
+            final repo = Repository();
+            repo.onWriteError = (e) =>
+                scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(e.toString())));
+            return repo;
+          },
+        ),
         StreamProvider<User?>(create: (_) => auth.authStateChanges(), initialData: auth.currentUser),
       ],
       child: Consumer<SettingsController>(
@@ -95,8 +95,7 @@ class _UserScope extends StatelessWidget {
           repo: ctx.read<Repository>(),
           uid: user.uid,
           email: user.email,
-          displayName:
-              (pending != null && pending.isNotEmpty) ? pending : AuthService.displayNameOf(user),
+          displayName: (pending != null && pending.isNotEmpty) ? pending : AuthService.displayNameOf(user),
         );
       },
       child: child,
@@ -174,7 +173,7 @@ class _SignedInState extends State<_SignedIn> {
       uid: widget.user.uid,
       email: widget.user.email,
       name: data.displayName,
-      personalName: AppStrings.of(context.read<SettingsController>().lang, 'personalSpace'),
+      inboxName: AppStrings.of(context.read<SettingsController>().lang, 'inbox'),
     );
   }
 

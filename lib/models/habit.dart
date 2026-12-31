@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// [log] sadrži dane kad je urađena, ključ je datum u obliku yyyymmdd.
 class Habit {
   final String id;
-  final String spaceId;
+  final String projectId;
   final String name;
   final String emoji;
   final int colorValue;
@@ -20,7 +20,7 @@ class Habit {
 
   const Habit({
     required this.id,
-    required this.spaceId,
+    required this.projectId,
     required this.name,
     this.emoji = '✅',
     this.colorValue = 0xFF0E7C66,
@@ -33,19 +33,17 @@ class Habit {
 
   bool get daily => days.length == 7;
 
-  factory Habit.fromDoc(String spaceId, DocumentSnapshot<Map<String, dynamic>> doc) {
+  factory Habit.fromDoc(String projectId, DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? const <String, dynamic>{};
     final rawLog = (d['log'] as Map?) ?? const {};
     final c = d['createdAt'];
     return Habit(
       id: doc.id,
-      spaceId: spaceId,
+      projectId: projectId,
       name: (d['name'] ?? '').toString(),
       emoji: (d['emoji'] ?? '✅').toString(),
       colorValue: (d['color'] as num?)?.toInt() ?? 0xFF0E7C66,
-      days: ((d['days'] as List?) ?? const [1, 2, 3, 4, 5, 6, 7])
-          .map((e) => (e as num).toInt())
-          .toList(),
+      days: ((d['days'] as List?) ?? const [1, 2, 3, 4, 5, 6, 7]).map((e) => (e as num).toInt()).toList(),
       reminder: d['reminder'] as String?,
       log: {
         for (final e in rawLog.entries)
@@ -57,13 +55,13 @@ class Habit {
   }
 
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'emoji': emoji,
-        'color': colorValue,
-        'days': days,
-        'reminder': reminder,
-        'archived': archived,
-      };
+    'name': name,
+    'emoji': emoji,
+    'color': colorValue,
+    'days': days,
+    'reminder': reminder,
+    'archived': archived,
+  };
 
   Habit copyWith({
     String? name,
@@ -74,17 +72,16 @@ class Habit {
     bool clearReminder = false,
     Set<String>? log,
     bool? archived,
-  }) =>
-      Habit(
-        id: id,
-        spaceId: spaceId,
-        name: name ?? this.name,
-        emoji: emoji ?? this.emoji,
-        colorValue: colorValue ?? this.colorValue,
-        days: days ?? this.days,
-        reminder: clearReminder ? null : (reminder ?? this.reminder),
-        log: log ?? this.log,
-        archived: archived ?? this.archived,
-        createdAt: createdAt,
-      );
+  }) => Habit(
+    id: id,
+    projectId: projectId,
+    name: name ?? this.name,
+    emoji: emoji ?? this.emoji,
+    colorValue: colorValue ?? this.colorValue,
+    days: days ?? this.days,
+    reminder: clearReminder ? null : (reminder ?? this.reminder),
+    log: log ?? this.log,
+    archived: archived ?? this.archived,
+    createdAt: createdAt,
+  );
 }

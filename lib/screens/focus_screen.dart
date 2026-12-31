@@ -39,10 +39,10 @@ class _FocusScreenState extends State<FocusScreen> {
   DateTime? _workStarted;
 
   Duration get _length => Duration(
-        minutes: _phase == _Phase.work
-            ? FocusScreen.work
-            : (_round % 4 == 0 ? FocusScreen.longBreak : FocusScreen.shortBreak),
-      );
+    minutes: _phase == _Phase.work
+        ? FocusScreen.work
+        : (_round % 4 == 0 ? FocusScreen.longBreak : FocusScreen.shortBreak),
+  );
 
   bool get _running => _endsAt != null;
 
@@ -147,98 +147,114 @@ class _FocusScreenState extends State<FocusScreen> {
             gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
           ),
           child: SafeArea(
-            child: Column(children: [
-              Row(children: [
-                IconButton(
-                  tooltip: context.tr('close'),
-                  icon: const Icon(Icons.close_rounded, color: Colors.white),
-                  onPressed: () => Navigator.of(context).maybePop(),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: context.tr('close'),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    const Spacer(),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 20),
+                      child: Text(
+                        context.tr('focusRound', {'n': '$_round'}),
+                        style: tt.labelLarge?.copyWith(color: Colors.white70),
+                      ),
+                    ),
+                  ],
                 ),
-                const Spacer(),
                 Padding(
-                  padding: const EdgeInsets.only(right: 20),
-                  child: Text(context.tr('focusRound', {'n': '$_round'}),
-                      style: tt.labelLarge?.copyWith(color: Colors.white70)),
-                ),
-              ]),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-                child: Text(widget.task.title,
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                  child: Text(
+                    widget.task.title,
                     textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: tt.headlineSmall?.copyWith(color: Colors.white)),
-              ),
-              const SizedBox(height: 6),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                child: Text(context.tr(work ? 'focusWork' : 'focusBreak'),
-                    key: ValueKey(work), style: tt.titleMedium?.copyWith(color: Colors.white70)),
-              ),
-              Expanded(
-                child: Center(
-                  child: LayoutBuilder(builder: (context, c) {
-                    final size = math.min(c.maxWidth * 0.78, c.maxHeight * 0.9).clamp(160.0, 340.0);
-                    return SizedBox(
-                      width: size,
-                      height: size,
-                      child: CustomPaint(
-                        painter: _DialPainter(progress: progress.clamp(0, 1).toDouble(), sun: duha.accent),
-                        child: Center(
-                          child: FittedBox(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text('$mm:$ss',
-                                  style: tt.displaySmall?.copyWith(
-                                    color: Colors.white,
-                                    fontSize: 64,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                  )),
+                    style: tt.headlineSmall?.copyWith(color: Colors.white),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: Text(
+                    context.tr(work ? 'focusWork' : 'focusBreak'),
+                    key: ValueKey(work),
+                    style: tt.titleMedium?.copyWith(color: Colors.white70),
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: LayoutBuilder(
+                      builder: (context, c) {
+                        final size = math.min(c.maxWidth * 0.78, c.maxHeight * 0.9).clamp(160.0, 340.0);
+                        return SizedBox(
+                          width: size,
+                          height: size,
+                          child: CustomPaint(
+                            painter: _DialPainter(progress: progress.clamp(0, 1).toDouble(), sun: duha.accent),
+                            child: Center(
+                              child: FittedBox(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    '$mm:$ss',
+                                    style: tt.displaySmall?.copyWith(
+                                      color: Colors.white,
+                                      fontSize: 64,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  IconButton(
-                    tooltip: context.tr('focusSkip'),
-                    iconSize: 28,
-                    onPressed: _skip,
-                    icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
-                  ),
-                  const SizedBox(width: 20),
-                  SizedBox(
-                    width: 84,
-                    height: 84,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        shape: const CircleBorder(),
-                        backgroundColor: Colors.white,
-                        foregroundColor: colors.first,
-                        padding: EdgeInsets.zero,
-                      ),
-                      onPressed: _running ? _pause : _start,
-                      child: Icon(_running ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 44),
+                        );
+                      },
                     ),
                   ),
-                  const SizedBox(width: 68),
-                ]),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-                child: Text(
-                  context.tr('focusSaved', {
-                    'time': formatMinutes(context, widget.task.focusMinutes + _savedMinutes),
-                  }),
-                  style: tt.bodyMedium?.copyWith(color: Colors.white70),
                 ),
-              ),
-            ]),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: context.tr('focusSkip'),
+                        iconSize: 28,
+                        onPressed: _skip,
+                        icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+                      ),
+                      const SizedBox(width: 20),
+                      SizedBox(
+                        width: 84,
+                        height: 84,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            shape: const CircleBorder(),
+                            backgroundColor: Colors.white,
+                            foregroundColor: colors.first,
+                            padding: EdgeInsets.zero,
+                          ),
+                          onPressed: _running ? _pause : _start,
+                          child: Icon(_running ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 44),
+                        ),
+                      ),
+                      const SizedBox(width: 68),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+                  child: Text(
+                    context.tr('focusSaved', {
+                      'time': formatMinutes(context, widget.task.focusMinutes + _savedMinutes),
+                    }),
+                    style: tt.bodyMedium?.copyWith(color: Colors.white70),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

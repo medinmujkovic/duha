@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../logic/sprint_logic.dart';
-import '../models/space.dart';
+import '../models/project.dart';
 import '../models/sprint.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
@@ -11,26 +11,26 @@ import '../ui/burndown_chart.dart';
 import '../ui/helpers.dart';
 import '../ui/kanban_board.dart';
 import '../ui/quick_add.dart';
-import '../ui/task_tile.dart';
+import '../ui/project_task_list.dart';
 
 String sprintStatusLabel(BuildContext context, SprintStatus s) => context.tr(switch (s) {
-      SprintStatus.planned => 'sprintPlanned',
-      SprintStatus.active => 'sprintActive',
-      SprintStatus.done => 'sprintDone',
-    });
+  SprintStatus.planned => 'sprintPlanned',
+  SprintStatus.active => 'sprintActive',
+  SprintStatus.done => 'sprintDone',
+});
 
 /// Lista sprintova jednog prostora.
 class SprintsTab extends StatefulWidget {
-  const SprintsTab({super.key, required this.space});
+  const SprintsTab({super.key, required this.project});
 
-  final Space space;
+  final Project project;
 
   @override
   State<SprintsTab> createState() => _SprintsTabState();
 }
 
 class _SprintsTabState extends State<SprintsTab> {
-  late final Stream<List<Sprint>> _stream = context.read<AppData>().repo.streamSprints(widget.space.id);
+  late final Stream<List<Sprint>> _stream = context.read<AppData>().repo.streamSprints(widget.project.id);
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +40,7 @@ class _SprintsTabState extends State<SprintsTab> {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final sprints = snap.data!;
         final newBtn = FilledButton.icon(
-          onPressed: () => showSprintEditor(context, widget.space, count: sprints.length),
+          onPressed: () => showSprintEditor(context, widget.project, count: sprints.length),
           icon: const Icon(Icons.add_rounded),
           label: Text(context.tr('newSprint')),
         );
@@ -53,35 +53,48 @@ class _SprintsTabState extends State<SprintsTab> {
         return ListView(
           padding: const EdgeInsets.only(top: 8, bottom: 120),
           children: [
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Align(alignment: Alignment.centerLeft, child: newBtn)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Align(alignment: Alignment.centerLeft, child: newBtn),
+            ),
             for (final s in sprints)
               AppCard(
                 color: s.status == SprintStatus.active ? cs.primaryContainer.withValues(alpha: 0.5) : null,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => SprintScreen(spaceId: widget.space.id, sprintId: s.id))),
-                child: Row(children: [
-                  Icon(
-                    s.status == SprintStatus.done
-                        ? Icons.check_circle_rounded
-                        : (s.status == SprintStatus.active ? Icons.play_circle_rounded : Icons.schedule_rounded),
-                    color: s.status == SprintStatus.active ? cs.primary : cs.onSurfaceVariant,
-                    size: 32,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => SprintScreen(projectId: widget.project.id, sprintId: s.id),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.name, style: tt.titleMedium),
-                      Text('${formatDate(context, s.start)} → ${formatDate(context, s.end)}', style: tt.bodySmall),
-                      if (s.goal.isNotEmpty)
-                        Text(s.goal, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall),
-                    ]),
-                  ),
-                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(sprintStatusLabel(context, s.status), style: tt.labelMedium),
-                    if (s.status == SprintStatus.active)
-                      Text(context.tr('daysLeft', {'n': '${SprintLogic.daysLeft(s, now)}'}), style: tt.bodySmall),
-                  ]),
-                ]),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      s.status == SprintStatus.done
+                          ? Icons.check_circle_rounded
+                          : (s.status == SprintStatus.active ? Icons.play_circle_rounded : Icons.schedule_rounded),
+                      color: s.status == SprintStatus.active ? cs.primary : cs.onSurfaceVariant,
+                      size: 32,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(s.name, style: tt.titleMedium),
+                          Text('${formatDate(context, s.start)} → ${formatDate(context, s.end)}', style: tt.bodySmall),
+                          if (s.goal.isNotEmpty) Text(s.goal, style: tt.bodySmall),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(sprintStatusLabel(context, s.status), style: tt.labelMedium),
+                        if (s.status == SprintStatus.active)
+                          Text(context.tr('daysLeft', {'n': '${SprintLogic.daysLeft(s, now)}'}), style: tt.bodySmall),
+                      ],
+                    ),
+                  ],
+                ),
               ),
           ],
         );
@@ -91,9 +104,9 @@ class _SprintsTabState extends State<SprintsTab> {
 }
 
 class SprintScreen extends StatefulWidget {
-  const SprintScreen({super.key, required this.spaceId, required this.sprintId});
+  const SprintScreen({super.key, required this.projectId, required this.sprintId});
 
-  final String spaceId;
+  final String projectId;
   final String sprintId;
 
   @override
@@ -102,11 +115,11 @@ class SprintScreen extends StatefulWidget {
 
 class _SprintScreenState extends State<SprintScreen> {
   late final _repo = context.read<AppData>().repo;
-  late final Stream<List<Sprint>> _sprints = _repo.streamSprints(widget.spaceId);
-  late final Stream<List<TaskItem>> _tasks = _repo.streamSprintTasks(widget.spaceId, widget.sprintId);
+  late final Stream<List<Sprint>> _sprints = _repo.streamSprints(widget.projectId);
+  late final Stream<List<TaskItem>> _tasks = _repo.streamSprintTasks(widget.projectId, widget.sprintId);
   bool _board = false;
 
-  Future<void> _addFromBacklog(Space space) async {
+  Future<void> _addFromBacklog(Project space) async {
     final data = context.read<AppData>();
     final backlog = data.openIn(space.id).where((t) => t.sprintId == null).toList();
     final selected = <String>{};
@@ -119,15 +132,18 @@ class _SprintScreenState extends State<SprintScreen> {
             width: 420,
             child: backlog.isEmpty
                 ? Text(ctx.tr('emptyList'))
-                : ListView(shrinkWrap: true, children: [
-                    for (final t in backlog)
-                      CheckboxListTile(
-                        value: selected.contains(t.id),
-                        title: Text(t.title),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        onChanged: (v) => setState(() => v == true ? selected.add(t.id) : selected.remove(t.id)),
-                      ),
-                  ]),
+                : ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final t in backlog)
+                        CheckboxListTile(
+                          value: selected.contains(t.id),
+                          title: Text(t.title),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          onChanged: (v) => setState(() => v == true ? selected.add(t.id) : selected.remove(t.id)),
+                        ),
+                    ],
+                  ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
@@ -150,24 +166,29 @@ class _SprintScreenState extends State<SprintScreen> {
       final choice = await showModalBottomSheet<String>(
         context: context,
         builder: (ctx) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(ctx.tr('closeSprintTitle', {'n': '${unfinished.length}'}),
-                  style: Theme.of(ctx).textTheme.titleMedium),
-            ),
-            ListTile(
-              leading: const Icon(Icons.inventory_2_outlined),
-              title: Text(ctx.tr('moveToBacklog')),
-              onTap: () => Navigator.pop(ctx, ''),
-            ),
-            for (final n in next)
-              ListTile(
-                leading: const Icon(Icons.arrow_forward_rounded),
-                title: Text(ctx.tr('moveTo', {'name': n.name})),
-                onTap: () => Navigator.pop(ctx, n.id),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  ctx.tr('closeSprintTitle', {'n': '${unfinished.length}'}),
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
               ),
-          ]),
+              ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: Text(ctx.tr('moveToBacklog')),
+                onTap: () => Navigator.pop(ctx, ''),
+              ),
+              for (final n in next)
+                ListTile(
+                  leading: const Icon(Icons.arrow_forward_rounded),
+                  title: Text(ctx.tr('moveTo', {'name': n.name})),
+                  onTap: () => Navigator.pop(ctx, n.id),
+                ),
+            ],
+          ),
         ),
       );
       if (choice == null) return;
@@ -180,7 +201,7 @@ class _SprintScreenState extends State<SprintScreen> {
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppData>();
-    final space = data.spaceById(widget.spaceId);
+    final space = data.projectById(widget.projectId);
     return StreamBuilder<List<Sprint>>(
       stream: _sprints,
       builder: (context, ss) {
@@ -190,7 +211,10 @@ class _SprintScreenState extends State<SprintScreen> {
           if (s.id == widget.sprintId) sprint = s;
         }
         if (space == null || (ss.hasData && sprint == null)) {
-          return Scaffold(appBar: AppBar(), body: EmptyState(icon: Icons.search_off_rounded, text: context.tr('notFound')));
+          return Scaffold(
+            appBar: AppBar(),
+            body: EmptyState(icon: Icons.search_off_rounded, text: context.tr('notFound')),
+          );
         }
         if (sprint == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final s = sprint;
@@ -203,65 +227,89 @@ class _SprintScreenState extends State<SprintScreen> {
             final now = DateTime.now();
             final tt = Theme.of(context).textTheme;
             final progress = SprintLogic.progress(tasks);
-            final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              AppCard(
-                margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    ProgressRing(
-                      value: progress,
-                      size: 56,
-                      child: Text('${(progress * 100).round()}%', style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(sprintStatusLabel(context, s.status), style: tt.labelLarge),
-                        Text('${formatDate(context, s.start)} → ${formatDate(context, s.end)}', style: tt.bodySmall),
-                        if (s.status == SprintStatus.active)
-                          Text(context.tr('daysLeft', {'n': '${SprintLogic.daysLeft(s, now)}'}), style: tt.bodySmall),
-                      ]),
-                    ),
-                    Text('${done.length}/${tasks.length}', style: tt.titleLarge),
-                  ]),
-                  if (s.goal.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(s.goal, style: tt.bodyMedium),
-                  ],
-                ]),
-              ),
-              if (tasks.isNotEmpty)
+            final header = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 AppCard(
-                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(context.tr('burndown'), style: tt.titleSmall),
-                    const SizedBox(height: 12),
-                    BurndownChart(
-                      ideal: SprintLogic.ideal(s, tasks.length),
-                      actual: SprintLogic.actual(s, tasks, now),
-                    ),
-                  ]),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: Wrap(spacing: 8, runSpacing: 8, children: [
-                  SegmentedButton<bool>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: false, icon: Icon(Icons.view_agenda_outlined, size: 18)),
-                      ButtonSegment(value: true, icon: Icon(Icons.view_kanban_outlined, size: 18)),
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ProgressRing(
+                            value: progress,
+                            size: 56,
+                            child: Text(
+                              '${(progress * 100).round()}%',
+                              style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(sprintStatusLabel(context, s.status), style: tt.labelLarge),
+                                Text(
+                                  '${formatDate(context, s.start)} → ${formatDate(context, s.end)}',
+                                  style: tt.bodySmall,
+                                ),
+                                if (s.status == SprintStatus.active)
+                                  Text(
+                                    context.tr('daysLeft', {'n': '${SprintLogic.daysLeft(s, now)}'}),
+                                    style: tt.bodySmall,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Text('${done.length}/${tasks.length}', style: tt.titleLarge),
+                        ],
+                      ),
+                      if (s.goal.isNotEmpty) ...[const SizedBox(height: 12), Text(s.goal, style: tt.bodyMedium)],
                     ],
-                    selected: {_board},
-                    onSelectionChanged: (v) => setState(() => _board = v.first),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _addFromBacklog(space),
-                    icon: const Icon(Icons.playlist_add_rounded),
-                    label: Text(context.tr('addFromBacklog')),
+                ),
+                if (tasks.isNotEmpty)
+                  AppCard(
+                    margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(context.tr('burndown'), style: tt.titleSmall),
+                        const SizedBox(height: 12),
+                        BurndownChart(
+                          ideal: SprintLogic.ideal(s, tasks.length),
+                          actual: SprintLogic.actual(s, tasks, now),
+                        ),
+                      ],
+                    ),
                   ),
-                ]),
-              ),
-            ]);
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: false, icon: Icon(Icons.view_agenda_outlined, size: 18)),
+                          ButtonSegment(value: true, icon: Icon(Icons.view_kanban_outlined, size: 18)),
+                        ],
+                        selected: {_board},
+                        onSelectionChanged: (v) => setState(() => _board = v.first),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _addFromBacklog(space),
+                        icon: const Icon(Icons.playlist_add_rounded),
+                        label: Text(context.tr('addFromBacklog')),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
             return Scaffold(
               appBar: AppBar(
                 title: Text(s.name),
@@ -290,8 +338,12 @@ class _SprintScreenState extends State<SprintScreen> {
                       if (v == 'edit') {
                         showSprintEditor(context, space, sprint: s);
                       } else {
-                        final ok = await confirm(context, context.tr('deleteSprintConfirm', {'name': s.name}),
-                            okLabel: context.tr('delete'), danger: true);
+                        final ok = await confirm(
+                          context,
+                          context.tr('deleteSprintConfirm', {'name': s.name}),
+                          okLabel: context.tr('delete'),
+                          danger: true,
+                        );
                         if (!ok || !context.mounted) return;
                         Navigator.pop(context);
                         fire(context, () => _repo.deleteSprint(s, tasks));
@@ -304,27 +356,21 @@ class _SprintScreenState extends State<SprintScreen> {
                   ),
                 ],
               ),
-              floatingActionButton: FloatingActionButton(
+              floatingActionButton: AddFab(
                 heroTag: 'fab-sprint',
                 tooltip: context.tr('newTask'),
-                onPressed: () => showQuickAdd(context, spaceId: space.id, sprintId: s.id),
-                child: const Icon(Icons.add_rounded),
+                onPressed: () => showQuickAdd(context, projectId: space.id, sprintId: s.id),
               ),
               body: _board
-                  ? Column(children: [
-                      header,
-                      Expanded(child: KanbanBoard(space: space, open: open, done: done)),
-                    ])
-                  : TaskSections(
-                      space: space,
-                      open: open,
-                      done: done,
-                      header: header,
-                      empty: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(context.tr('sprintTasksEmpty'), textAlign: TextAlign.center),
-                      ),
-                    ),
+                  ? Column(
+                      children: [
+                        header,
+                        Expanded(
+                          child: KanbanBoard(project: space, open: open),
+                        ),
+                      ],
+                    )
+                  : ProjectTaskList(project: space, open: open, done: done, grouping: TaskGrouping.due, header: header),
             );
           },
         );
@@ -334,7 +380,7 @@ class _SprintScreenState extends State<SprintScreen> {
 }
 
 /// Pravljenje i uređivanje sprinta.
-Future<void> showSprintEditor(BuildContext context, Space space, {Sprint? sprint, int count = 0}) async {
+Future<void> showSprintEditor(BuildContext context, Project space, {Sprint? sprint, int count = 0}) async {
   final data = context.read<AppData>();
   final name = TextEditingController(text: sprint?.name ?? 'Sprint ${count + 1}');
   final goal = TextEditingController(text: sprint?.goal ?? '');
@@ -347,46 +393,62 @@ Future<void> showSprintEditor(BuildContext context, Space space, {Sprint? sprint
       builder: (ctx, setState) => AlertDialog(
         title: Text(ctx.tr(sprint == null ? 'newSprint' : 'editSprint')),
         content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: name, decoration: InputDecoration(labelText: ctx.tr('sprintName'))),
-            const SizedBox(height: 12),
-            TextField(
-              controller: goal,
-              minLines: 2,
-              maxLines: 4,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(labelText: ctx.tr('sprintGoal')),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () async {
-                    final d = await showDatePicker(
-                        context: ctx, initialDate: start, firstDate: DateTime(2020), lastDate: DateTime(2100));
-                    if (d != null) {
-                      setState(() {
-                        start = d;
-                        if (!end.isAfter(start)) end = start.add(const Duration(days: 13));
-                      });
-                    }
-                  },
-                  child: Text('${ctx.tr('start')}: ${formatDate(ctx, start)}'),
-                ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: InputDecoration(labelText: ctx.tr('sprintName')),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () async {
-                    final d = await showDatePicker(
-                        context: ctx, initialDate: end, firstDate: start, lastDate: DateTime(2100));
-                    if (d != null) setState(() => end = d);
-                  },
-                  child: Text('${ctx.tr('end')}: ${formatDate(ctx, end)}'),
-                ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: goal,
+                minLines: 2,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(labelText: ctx.tr('sprintGoal')),
               ),
-            ]),
-          ]),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: start,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2100),
+                        );
+                        if (d != null) {
+                          setState(() {
+                            start = d;
+                            if (!end.isAfter(start)) end = start.add(const Duration(days: 13));
+                          });
+                        }
+                      },
+                      child: Text('${ctx.tr('start')}: ${formatDate(ctx, start)}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: end,
+                          firstDate: start,
+                          lastDate: DateTime(2100),
+                        );
+                        if (d != null) setState(() => end = d);
+                      },
+                      child: Text('${ctx.tr('end')}: ${formatDate(ctx, end)}'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
@@ -398,7 +460,7 @@ Future<void> showSprintEditor(BuildContext context, Space space, {Sprint? sprint
   if (ok != true || name.text.trim().isEmpty || !context.mounted) return;
   final s = Sprint(
     id: sprint?.id ?? '',
-    spaceId: space.id,
+    projectId: space.id,
     name: name.text.trim(),
     goal: goal.text.trim(),
     start: start,

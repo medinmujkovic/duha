@@ -23,8 +23,15 @@ void main() {
     }
     // Ključevi za aktivnost se slažu dinamički: 'act_' + vrsta radnje.
     const actions = [
-      'task_created', 'part_done', 'part_undone', 'task_done', 'task_auto_done',
-      'task_reopened', 'member_joined', 'member_left', 'comment',
+      'task_created',
+      'part_done',
+      'part_undone',
+      'task_done',
+      'task_auto_done',
+      'task_reopened',
+      'member_joined',
+      'member_left',
+      'comment',
     ];
     used.addAll(actions.map((a) => 'act_$a'));
     expect(used.difference(keys), isEmpty);

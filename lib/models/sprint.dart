@@ -6,7 +6,7 @@ DateTime? _date(Object? v) => v is Timestamp ? v.toDate() : (v is DateTime ? v :
 
 class Sprint {
   final String id;
-  final String spaceId;
+  final String projectId;
   final String name;
   final String goal;
   final DateTime start;
@@ -16,7 +16,7 @@ class Sprint {
 
   const Sprint({
     required this.id,
-    required this.spaceId,
+    required this.projectId,
     required this.name,
     this.goal = '',
     required this.start,
@@ -25,30 +25,29 @@ class Sprint {
     this.createdBy = '',
   });
 
-  factory Sprint.fromDoc(String spaceId, DocumentSnapshot<Map<String, dynamic>> doc) {
+  factory Sprint.fromDoc(String projectId, DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? const <String, dynamic>{};
     final now = DateTime.now();
     return Sprint(
       id: doc.id,
-      spaceId: spaceId,
+      projectId: projectId,
       name: (d['name'] ?? '').toString(),
       goal: (d['goal'] ?? '').toString(),
       start: _date(d['start']) ?? now,
       end: _date(d['end']) ?? now.add(const Duration(days: 14)),
-      status: SprintStatus.values.firstWhere((s) => s.name == d['status'],
-          orElse: () => SprintStatus.planned),
+      status: SprintStatus.values.firstWhere((s) => s.name == d['status'], orElse: () => SprintStatus.planned),
       createdBy: (d['createdBy'] ?? '').toString(),
     );
   }
 
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'goal': goal,
-        'start': Timestamp.fromDate(start),
-        'end': Timestamp.fromDate(end),
-        'status': status.name,
-        'createdBy': createdBy,
-      };
+    'name': name,
+    'goal': goal,
+    'start': Timestamp.fromDate(start),
+    'end': Timestamp.fromDate(end),
+    'status': status.name,
+    'createdBy': createdBy,
+  };
 }
 
 class Milestone {
@@ -66,7 +65,7 @@ class Milestone {
 /// Dugoročni cilj, povezan s projektima, navikama i ključnim koracima.
 class Goal {
   final String id;
-  final String spaceId;
+  final String projectId;
   final String title;
   final String description;
   final DateTime? targetDate;
@@ -79,7 +78,7 @@ class Goal {
 
   const Goal({
     required this.id,
-    required this.spaceId,
+    required this.projectId,
     required this.title,
     this.description = '',
     this.targetDate,
@@ -91,11 +90,11 @@ class Goal {
     this.createdBy = '',
   });
 
-  factory Goal.fromDoc(String spaceId, DocumentSnapshot<Map<String, dynamic>> doc) {
+  factory Goal.fromDoc(String projectId, DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? const <String, dynamic>{};
     return Goal(
       id: doc.id,
-      spaceId: spaceId,
+      projectId: projectId,
       title: (d['title'] ?? '').toString(),
       description: (d['description'] ?? '').toString(),
       targetDate: _date(d['targetDate']),
@@ -112,14 +111,14 @@ class Goal {
   }
 
   Map<String, dynamic> toMap() => {
-        'title': title,
-        'description': description,
-        'targetDate': targetDate == null ? null : Timestamp.fromDate(targetDate!),
-        'projectIds': projectIds,
-        'habitIds': habitIds,
-        'milestones': milestones.map((m) => m.toMap()).toList(),
-        'color': colorValue,
-        'achieved': achieved,
-        'createdBy': createdBy,
-      };
+    'title': title,
+    'description': description,
+    'targetDate': targetDate == null ? null : Timestamp.fromDate(targetDate!),
+    'projectIds': projectIds,
+    'habitIds': habitIds,
+    'milestones': milestones.map((m) => m.toMap()).toList(),
+    'color': colorValue,
+    'achieved': achieved,
+    'createdBy': createdBy,
+  };
 }

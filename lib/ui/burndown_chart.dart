@@ -40,11 +40,13 @@ class BurndownChart extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Row(children: [
-          _Legend(color: cs.primary, text: context.tr('actual')),
-          const SizedBox(width: 16),
-          _Legend(color: cs.outline, text: context.tr('ideal'), dashed: true),
-        ]),
+        Row(
+          children: [
+            _Legend(color: cs.primary, text: context.tr('actual')),
+            const SizedBox(width: 16),
+            _Legend(color: cs.outline, text: context.tr('ideal'), dashed: true),
+          ],
+        ),
       ],
     );
   }
@@ -58,19 +60,21 @@ class _Legend extends StatelessWidget {
   final bool dashed;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-        Container(
-          width: 16,
-          height: 3,
-          decoration: BoxDecoration(
-            color: dashed ? null : color,
-            borderRadius: BorderRadius.circular(2),
-            border: dashed ? Border.all(color: color) : null,
-          ),
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 16,
+        height: 3,
+        decoration: BoxDecoration(
+          color: dashed ? null : color,
+          borderRadius: BorderRadius.circular(2),
+          border: dashed ? Border.all(color: color) : null,
         ),
-        const SizedBox(width: 6),
-        Text(text, style: Theme.of(context).textTheme.labelSmall),
-      ]);
+      ),
+      const SizedBox(width: 6),
+      Text(text, style: Theme.of(context).textTheme.labelSmall),
+    ],
+  );
 }
 
 class _BurnPainter extends CustomPainter {

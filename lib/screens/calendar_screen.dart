@@ -36,21 +36,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   void _select(DateTime d) => setState(() {
-        _selected = d;
-        _month = DateTime(d.year, d.month);
-      });
+    _selected = d;
+    _month = DateTime(d.year, d.month);
+  });
 
   void _shift(int dir) => setState(() {
-        if (_expanded) {
-          _month = DateTime(_month.year, _month.month + dir);
-          _selected = DateTime(_month.year, _month.month, 1);
-          final today = TaskLogic.dayOf(DateTime.now());
-          if (today.year == _month.year && today.month == _month.month) _selected = today;
-        } else {
-          _selected = _selected.add(Duration(days: 7 * dir));
-          _month = DateTime(_selected.year, _selected.month);
-        }
-      });
+    if (_expanded) {
+      _month = DateTime(_month.year, _month.month + dir);
+      _selected = DateTime(_month.year, _month.month, 1);
+      final today = TaskLogic.dayOf(DateTime.now());
+      if (today.year == _month.year && today.month == _month.month) _selected = today;
+    } else {
+      _selected = _selected.add(Duration(days: 7 * dir));
+      _month = DateTime(_selected.year, _selected.month);
+    }
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +60,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final tasks = data.myTasks.where((t) => t.dueDate != null).toList();
     final byDay = <DateTime, List<TaskItem>>{};
     for (final t in tasks) {
-      byDay.putIfAbsent(TaskLogic.dayOf(t.dueDate!), () => []).add(t);
+      // Višednevni zadatak se vidi na svakom danu svog trajanja.
+      for (final d in TaskLogic.daysOf(t)) {
+        byDay.putIfAbsent(d, () => []).add(t);
+      }
     }
     final today = TaskLogic.dayOf(DateTime.now());
     final title = DateFormat('LLLL y', context.lang).format(_month);
@@ -69,105 +72,119 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final end = _selected.add(const Duration(days: _listDays));
     final later = byDay.keys.where((d) => d.isAfter(_selected) && d.isBefore(end)).toList()..sort();
     final overdue = _selected == today
-        ? data.myTasks.where((t) => t.dueDate != null && TaskLogic.dayOf(t.dueDate!).isBefore(today)).toList()
+        ? data.myTasks
+              .where((t) => TaskLogic.isOverdue(t, DateTime.now()) && !TaskLogic.isDueToday(t, DateTime.now()))
+              .toList()
         : const <TaskItem>[];
-    var i = 0;
 
     return Scaffold(
       appBar: pageBar(context, context.tr('calendar'), actions: const [SearchButton()]),
-      body: CustomScrollView(slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
-            child: Row(children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FitText(title[0].toUpperCase() + title.substring(1), style: tt.titleLarge),
-                ),
-              ),
-              IconButton(
-                tooltip: context.tr('previous'),
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: () => _shift(-1),
-              ),
-              TextButton(onPressed: () => _select(today), child: Text(context.tr('today'))),
-              IconButton(
-                tooltip: context.tr('next'),
-                icon: const Icon(Icons.chevron_right_rounded),
-                onPressed: () => _shift(1),
-              ),
-            ]),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: GestureDetector(
-            onHorizontalDragEnd: (d) {
-              final v = d.primaryVelocity ?? 0;
-              if (v.abs() < 200) return;
-              _shift(v < 0 ? 1 : -1);
-            },
-            onVerticalDragEnd: (d) {
-              final v = d.primaryVelocity ?? 0;
-              if (v.abs() < 200) return;
-              setState(() => _expanded = v > 0);
-            },
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: _grid(context, byDay, today),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Center(
-            child: IconButton(
-              tooltip: context.tr(_expanded ? 'showWeek' : 'showMonth'),
-              visualDensity: VisualDensity.compact,
-              icon: AnimatedRotation(
-                turns: _expanded ? 0.5 : 0,
-                duration: const Duration(milliseconds: 260),
-                child: const Icon(Icons.keyboard_arrow_down_rounded),
-              ),
-              onPressed: () => setState(() => _expanded = !_expanded),
-            ),
-          ),
-        ),
-        if (overdue.isNotEmpty) ...[
-          SliverToBoxAdapter(child: SectionHeader(context.tr('overdue'), count: overdue.length, color: cs.error)),
-          SliverList.list(children: [
-            for (final t in overdue)
-              TaskTile(task: t, space: data.spaceById(t.spaceId), showSpace: true, index: i++),
-          ]),
-        ],
-        SliverToBoxAdapter(
-          child: SectionHeader(formatDayHeader(context, _selected), count: (byDay[_selected] ?? const []).length),
-        ),
-        if ((byDay[_selected] ?? const []).isEmpty)
+      body: CustomScrollView(
+        slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              child: Text(context.tr('dayEmpty'), style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FitText(title[0].toUpperCase() + title.substring(1), style: tt.titleLarge),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('previous'),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    onPressed: () => _shift(-1),
+                  ),
+                  TextButton(onPressed: () => _select(today), child: Text(context.tr('today'))),
+                  IconButton(
+                    tooltip: context.tr('next'),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    onPressed: () => _shift(1),
+                  ),
+                ],
+              ),
             ),
           ),
-        SliverList.list(children: [
-          for (final t in byDay[_selected] ?? const <TaskItem>[])
-            TaskTile(task: t, space: data.spaceById(t.spaceId), showSpace: true, index: i++),
-          for (final d in later) ...[
-            SectionHeader(formatDayHeader(context, d), count: byDay[d]!.length),
-            for (final t in byDay[d]!)
-              TaskTile(task: t, space: data.spaceById(t.spaceId), showSpace: true, index: i++),
-          ],
-          if (later.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: Text(context.tr('upcomingEmpty'),
-                  textAlign: TextAlign.center, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          SliverToBoxAdapter(
+            child: GestureDetector(
+              onHorizontalDragEnd: (d) {
+                final v = d.primaryVelocity ?? 0;
+                if (v.abs() < 200) return;
+                _shift(v < 0 ? 1 : -1);
+              },
+              onVerticalDragEnd: (d) {
+                final v = d.primaryVelocity ?? 0;
+                if (v.abs() < 200) return;
+                setState(() => _expanded = v > 0);
+              },
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _grid(context, byDay, today),
+              ),
             ),
-          const SizedBox(height: 120),
-        ]),
-      ]),
+          ),
+          SliverToBoxAdapter(
+            child: Center(
+              child: IconButton(
+                tooltip: context.tr(_expanded ? 'showWeek' : 'showMonth'),
+                visualDensity: VisualDensity.compact,
+                icon: AnimatedRotation(
+                  turns: _expanded ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 260),
+                  child: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+                onPressed: () => setState(() => _expanded = !_expanded),
+              ),
+            ),
+          ),
+          if (overdue.isNotEmpty) ...[
+            SliverToBoxAdapter(
+              child: SectionHeader(context.tr('overdue'), count: overdue.length, color: cs.error),
+            ),
+            SliverList.list(
+              children: [
+                for (final t in overdue)
+                  TaskTile(task: t, project: data.projectById(t.projectId), showProject: true, showPath: true),
+              ],
+            ),
+          ],
+          SliverToBoxAdapter(
+            child: SectionHeader(formatDayHeader(context, _selected), count: (byDay[_selected] ?? const []).length),
+          ),
+          if ((byDay[_selected] ?? const []).isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                child: Text(context.tr('dayEmpty'), style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              ),
+            ),
+          SliverList.list(
+            children: [
+              for (final t in byDay[_selected] ?? const <TaskItem>[])
+                TaskTile(task: t, project: data.projectById(t.projectId), showProject: true, showPath: true),
+              for (final d in later) ...[
+                SectionHeader(formatDayHeader(context, d), count: byDay[d]!.length),
+                for (final t in byDay[d]!)
+                  TaskTile(task: t, project: data.projectById(t.projectId), showProject: true, showPath: true),
+              ],
+              if (later.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                  child: Text(
+                    context.tr('upcomingEmpty'),
+                    textAlign: TextAlign.center,
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+              const SizedBox(height: 120),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -210,29 +227,37 @@ class _CalendarScreenState extends State<CalendarScreen> {
             ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text('${d.day}',
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${d.day}',
                     style: tt.bodyLarge?.copyWith(
                       fontWeight: isToday || sel ? FontWeight.w800 : FontWeight.w500,
                       color: sel ? cs.onPrimary : (outside ? cs.onSurfaceVariant : null),
-                    )),
-                const SizedBox(height: 3),
-                SizedBox(
-                  height: 5,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    for (final t in list.take(3))
-                      Container(
-                        width: 5,
-                        height: 5,
-                        margin: const EdgeInsets.symmetric(horizontal: 1),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: sel ? cs.onPrimary : (late ? cs.error : priorityColor(t.priority, cs)),
-                        ),
-                      ),
-                  ]),
-                ),
-              ]),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  SizedBox(
+                    height: 5,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final t in list.take(3))
+                          Container(
+                            width: 5,
+                            height: 5,
+                            margin: const EdgeInsets.symmetric(horizontal: 1),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: sel ? cs.onPrimary : (late ? cs.error : priorityColor(t.priority, cs)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -242,21 +267,27 @@ class _CalendarScreenState extends State<CalendarScreen> {
     return Padding(
       key: ValueKey(_expanded),
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Column(children: [
-        Row(children: [
-          for (final k in weekdayKeys)
-            Expanded(
-              child: Center(
-                child: Text(context.tr(k), style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-              ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              for (final k in weekdayKeys)
+                Expanded(
+                  child: Center(
+                    child: Text(context.tr(k), style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          for (var r = 0; r < days.length; r += 7)
+            Row(
+              children: [
+                for (final d in days.sublist(r, r + 7)) Expanded(child: AspectRatio(aspectRatio: 1, child: cell(d))),
+              ],
             ),
-        ]),
-        const SizedBox(height: 4),
-        for (var r = 0; r < days.length; r += 7)
-          Row(children: [
-            for (final d in days.sublist(r, r + 7)) Expanded(child: AspectRatio(aspectRatio: 1, child: cell(d))),
-          ]),
-      ]),
+        ],
+      ),
     );
   }
 }

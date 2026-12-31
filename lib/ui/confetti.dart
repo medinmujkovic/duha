@@ -24,13 +24,13 @@ class _Confetti extends StatefulWidget {
 
 class _Particle {
   _Particle(Random r, List<Color> colors)
-      : x = r.nextDouble(),
-        vx = (r.nextDouble() - 0.5) * 0.6,
-        vy = -(0.9 + r.nextDouble() * 0.7),
-        size = 5 + r.nextDouble() * 6,
-        spin = (r.nextDouble() - 0.5) * 12,
-        color = colors[r.nextInt(colors.length)],
-        round = r.nextBool();
+    : x = r.nextDouble(),
+      vx = (r.nextDouble() - 0.5) * 0.6,
+      vy = -(0.9 + r.nextDouble() * 0.7),
+      size = 5 + r.nextDouble() * 6,
+      spin = (r.nextDouble() - 0.5) * 12,
+      color = colors[r.nextInt(colors.length)],
+      round = r.nextBool();
 
   final double x, vx, vy, size, spin;
   final Color color;
@@ -38,12 +38,11 @@ class _Particle {
 }
 
 class _ConfettiState extends State<_Confetti> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))
-        ..addStatusListener((s) {
-          if (s == AnimationStatus.completed) widget.onDone();
-        })
-        ..forward();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) widget.onDone();
+    })
+    ..forward();
   late final List<_Particle> _parts;
 
   @override
@@ -51,8 +50,12 @@ class _ConfettiState extends State<_Confetti> with SingleTickerProviderStateMixi
     super.initState();
     final r = Random();
     const colors = [
-      Color(0xFF0E7C66), Color(0xFFFFB020), Color(0xFFE5484D),
-      Color(0xFF3E63DD), Color(0xFF8E4EC6), Color(0xFF30A46C),
+      Color(0xFF0E7C66),
+      Color(0xFFFFB020),
+      Color(0xFFE5484D),
+      Color(0xFF3E63DD),
+      Color(0xFF8E4EC6),
+      Color(0xFF30A46C),
     ];
     _parts = List.generate(90, (_) => _Particle(r, colors));
   }
@@ -68,8 +71,7 @@ class _ConfettiState extends State<_Confetti> with SingleTickerProviderStateMixi
     return IgnorePointer(
       child: AnimatedBuilder(
         animation: _c,
-        builder: (context, _) =>
-            CustomPaint(size: Size.infinite, painter: _ConfettiPainter(_parts, _c.value)),
+        builder: (context, _) => CustomPaint(size: Size.infinite, painter: _ConfettiPainter(_parts, _c.value)),
       ),
     );
   }

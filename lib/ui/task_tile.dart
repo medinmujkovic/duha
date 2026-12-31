@@ -3,36 +3,53 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../logic/description_logic.dart';
 import '../logic/task_logic.dart';
-import '../models/space.dart';
+import '../models/project.dart';
 import '../models/task.dart';
 import '../screens/task_detail_screen.dart';
 import '../services/app_data.dart';
+import 'app_icons.dart';
 import 'check_button.dart';
 import 'confetti.dart';
 import 'helpers.dart';
 import 'palette.dart';
 
-/// Red zadatka u listama: kvačica, naslov i jedan red podataka.
+/// Red zadatka u listama: kvačica, naslov i oznake svojstava ispod.
 ///
-/// Prevlačenje udesno završava zadatak, ulijevo ga pomjera za sutra.
+/// Prevlačenje udesno završava zadatak. Ulijevo ga pomjera za danas (ako
+/// kasni) ili za sutra.
 class TaskTile extends StatefulWidget {
   const TaskTile({
     super.key,
     required this.task,
-    required this.space,
-    this.showSpace = false,
-    this.showProject = true,
-    this.index = 0,
+    required this.project,
+    this.showProject = false,
+    this.showSection = false,
+    this.showPath = false,
+    this.depth = 0,
+    this.childCount = 0,
+    this.collapsed = false,
+    this.onToggleCollapse,
   });
 
   final TaskItem task;
-  final Space? space;
-  final bool showSpace;
-  final bool showProject;
+  final Project? project;
 
-  /// Redni broj u listi (zadržano radi postojećih poziva).
-  final int index;
+  /// Prikaži projekat (u zbirnim listama: Danas, Kalendar, Pretraga).
+  final bool showProject;
+  final bool showSection;
+
+  /// Prikaži nadređeni zadatak ("Selidba ›") kad je ovo podzadatak.
+  final bool showPath;
+
+  /// Nivo uvlačenja u listi projekta (0 je glavni zadatak).
+  final int depth;
+
+  /// Broj otvorenih podzadataka koji se prikazuju ispod; strelica ih skriva.
+  final int childCount;
+  final bool collapsed;
+  final VoidCallback? onToggleCollapse;
 
   /// Označavanje (ili poništavanje) zadatka, odnosno vlastitog dijela.
   static void toggle(BuildContext context, TaskItem task) {
@@ -41,17 +58,27 @@ class TaskTile extends StatefulWidget {
       showSnack(context, context.tr('notAllowed'));
       return;
     }
-    final done =
-        task.type == TaskType.shared ? task.parts[data.uid]?.done != true : !task.isDone;
+    final done = task.type == TaskType.shared ? task.parts[data.uid]?.done != true : !task.isDone;
+    if (done && data.isBlocked(task)) {
+      final names = data.blockersOf(task).map((b) => b.title).join(', ');
+      showSnack(context, context.tr('blockedBy', {'tasks': names}));
+      return;
+    }
     try {
-      final next = data.repo.toggle(task, data.uid, data.displayName, done);
+      final next = data.repo.toggle(
+        task,
+        data.uid,
+        data.displayName,
+        done,
+        openDescendants: done ? data.openDescendants(task) : const [],
+      );
       if (next.isDone && !task.isDone && task.type == TaskType.shared) celebrate(context);
       if (done) {
         showSnack(
           context,
           next.isDone && task.type == TaskType.shared
               ? context.tr('completedAuto')
-              : '${context.tr('statusDone')}: ${task.title}',
+              : context.tr('doneSnack', {'task': task.title}),
           action: SnackBarAction(
             label: context.tr('undo'),
             onPressed: () => data.repo.toggle(next, data.uid, data.displayName, false),
@@ -64,8 +91,22 @@ class TaskTile extends StatefulWidget {
   }
 
   static void open(BuildContext context, TaskItem t) => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => TaskDetailScreen(spaceId: t.spaceId, taskId: t.id)),
-      );
+    MaterialPageRoute(
+      builder: (_) => TaskDetailScreen(projectId: t.projectId, taskId: t.id),
+    ),
+  );
+
+  /// Pomjera rok na dan [day] (vrijeme ostaje), uz "Poništi".
+  static void reschedule(BuildContext context, TaskItem task, DateTime day, String message) {
+    final data = context.read<AppData>();
+    HapticFeedback.selectionClick();
+    fire(context, () => data.repo.reschedule([task], day));
+    showSnack(
+      context,
+      message,
+      action: SnackBarAction(label: context.tr('undo'), onPressed: () => data.repo.updateTask(task, task)),
+    );
+  }
 
   @override
   State<TaskTile> createState() => _TaskTileState();
@@ -77,12 +118,11 @@ class _TaskTileState extends State<TaskTile> {
 
   TaskItem get task => widget.task;
 
-  bool _checked(String uid) =>
-      task.type == TaskType.shared ? task.parts[uid]?.done == true : task.isDone;
+  bool _checked(String uid) => task.type == TaskType.shared ? task.parts[uid]?.done == true : task.isDone;
 
   void _tap() {
     final data = context.read<AppData>();
-    if (_checked(data.uid) || !TaskLogic.canToggle(task, data.uid)) {
+    if (_checked(data.uid) || !TaskLogic.canToggle(task, data.uid) || data.isBlocked(task)) {
       TaskTile.toggle(context, task);
       return;
     }
@@ -96,103 +136,112 @@ class _TaskTileState extends State<TaskTile> {
     });
   }
 
-  bool get _canPostpone {
+  bool get _canReschedule {
     final data = context.read<AppData>();
-    return !task.isDone && (task.createdBy == data.uid || (widget.space?.isPersonal ?? false));
-  }
-
-  void _postpone() {
-    final data = context.read<AppData>();
-    final now = DateTime.now();
-    final old = task.dueDate;
-    final tomorrow = DateTime(now.year, now.month, now.day + 1, old?.hour ?? 0, old?.minute ?? 0);
-    HapticFeedback.selectionClick();
-    fire(context, () => data.repo.updateTask(task, task.copyWith(dueDate: tomorrow, hasDueTime: task.hasDueTime)));
-    showSnack(context, context.tr('movedTomorrow', {'task': task.title}),
-        action: SnackBarAction(
-          label: context.tr('undo'),
-          onPressed: () => data.repo.updateTask(task, task),
-        ));
+    final p = widget.project;
+    return !task.isDone && (task.createdBy == data.uid || p == null || !p.isShared || p.canManage(data.uid));
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final data = context.read<AppData>();
+    final data = context.watch<AppData>();
     final uid = data.uid;
-    final space = widget.space;
-    final overdue = TaskLogic.isOverdue(task, DateTime.now());
+    final project = widget.project;
+    final now = DateTime.now();
+    final overdue = TaskLogic.isOverdue(task, now);
     final shared = task.type == TaskType.shared;
+    final blocked = !task.isDone && data.isBlocked(task);
     final checked = _pending || _checked(uid);
     final struck = task.isDone || (_pending && !shared);
-    final project = widget.showProject ? data.projectById(task.spaceId, task.projectId) : null;
     final muted = cs.onSurfaceVariant;
 
-    // Jedan red podataka; ako ne stane, kraj se skrati, ništa ne izlazi iz okvira.
-    final spans = <InlineSpan>[];
-    void add(InlineSpan s) {
-      if (spans.isNotEmpty) spans.add(const TextSpan(text: '   '));
-      spans.add(s);
+    final meta = <Widget>[];
+    Widget item(IconData icon, String text, {Color? color, Widget? leading}) =>
+        _Meta(icon: icon, text: text, color: color ?? muted, leading: leading);
+
+    if (widget.showPath) {
+      final path = data.ancestors(task);
+      if (path.isNotEmpty) meta.add(item(AppIcons.subtasks, '${path.last.title} ›'));
     }
-
-    WidgetSpan icon(IconData i, Color c) => WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Padding(padding: const EdgeInsets.only(right: 4), child: Icon(i, size: 15, color: c)),
-        );
-
     final due = task.dueDate;
     if (due != null) {
-      final c = overdue ? cs.error : (TaskLogic.dayOf(due) == TaskLogic.dayOf(DateTime.now()) ? cs.primary : muted);
-      add(TextSpan(children: [
-        icon(task.recurrence == Recurrence.none ? Icons.event_rounded : Icons.repeat_rounded, c),
-        TextSpan(text: formatDue(context, due, task.hasDueTime), style: TextStyle(color: c, fontWeight: FontWeight.w600)),
-      ]));
+      final c = overdue ? cs.error : (TaskLogic.dayOf(due) == TaskLogic.dayOf(now) ? cs.primary : muted);
+      var text = formatDue(context, due, task.hasDueTime);
+      final end = task.endDate;
+      if (end != null) {
+        text += TaskLogic.dayOf(end) == TaskLogic.dayOf(due) && task.hasDueTime
+            ? '–${formatTime(context, end)}'
+            : ' – ${formatDue(context, end, false)}';
+      }
+      meta.add(item(task.recurrence == Recurrence.none ? AppIcons.due : AppIcons.repeat, text, color: c));
     }
-    if (shared) {
-      add(TextSpan(children: [
-        icon(Icons.diversity_3_rounded, muted),
-        TextSpan(text: '${TaskLogic.doneParts(task)}/${task.assigneeIds.length}'),
-      ]));
-    }
-    if (task.checklist.isNotEmpty) {
-      final d = task.checklist.where((c) => c.done).length;
-      add(TextSpan(children: [icon(Icons.checklist_rounded, muted), TextSpan(text: '$d/${task.checklist.length}')]));
-    }
-    if (task.commentCount > 0) {
-      add(TextSpan(children: [icon(Icons.chat_bubble_outline_rounded, muted), TextSpan(text: '${task.commentCount}')]));
-    }
-    if (project != null) {
-      add(TextSpan(children: [
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Container(
-            width: 8,
-            height: 8,
-            margin: const EdgeInsets.only(right: 5),
-            decoration: BoxDecoration(color: Color(project.colorValue), shape: BoxShape.circle),
-          ),
+    if (task.reminders.isNotEmpty && due != null) meta.add(item(AppIcons.reminder, '${task.reminders.length}'));
+    if (task.estimateMinutes > 0) meta.add(item(AppIcons.estimate, estimateLabel(context, task.estimateMinutes)));
+    if (task.subCount > 0) {
+      meta.add(
+        item(
+          AppIcons.subtasks,
+          '${task.subDone}/${task.subCount}',
+          color: task.subDone == task.subCount ? context.duha.success : muted,
         ),
-        TextSpan(text: project.name),
-      ]));
+      );
     }
-    if (widget.showSpace && space != null && !space.isPersonal) {
-      add(TextSpan(children: [icon(Icons.groups_rounded, muted), TextSpan(text: space.name)]));
+    final (boxDone, boxTotal) = DescriptionLogic.progress(task.description);
+    if (boxTotal > 0) {
+      meta.add(item(Icons.checklist_rounded, '$boxDone/$boxTotal'));
+    } else if (task.description.trim().isNotEmpty) {
+      meta.add(Icon(AppIcons.description, size: 15, color: muted));
+    }
+    if (task.commentCount > 0) meta.add(item(AppIcons.comments, '${task.commentCount}'));
+    if (shared) meta.add(item(AppIcons.shared, '${TaskLogic.doneParts(task)}/${task.assigneeIds.length}'));
+    if (blocked) meta.add(item(AppIcons.blocked, context.tr('waiting'), color: cs.tertiary));
+    for (final tag in task.tags) {
+      final style = data.tagStyle(tag);
+      final c = style == null || style.color == 0 ? muted : Color(style.color);
+      meta.add(
+        item(
+          AppIcons.tag,
+          tag,
+          color: c,
+          leading: style != null && style.emoji.isNotEmpty
+              ? Text(style.emoji, style: const TextStyle(fontSize: 13))
+              : null,
+        ),
+      );
+    }
+    if (widget.showSection && project != null) {
+      final s = project.sectionById(task.sectionId);
+      if (s != null) meta.add(item(AppIcons.section, s.name));
+    }
+    if (widget.showProject && project != null) {
+      meta.add(
+        item(
+          AppIcons.project,
+          projectName(context, project),
+          color: Color(project.colorValue),
+          leading: project.emoji.isEmpty ? null : Text(project.emoji, style: const TextStyle(fontSize: 13)),
+        ),
+      );
     }
 
     final row = InkWell(
       onTap: () => TaskTile.open(context, task),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 20, 6),
+        padding: EdgeInsets.fromLTRB(8.0 + 26.0 * widget.depth, 4, 16, 4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CheckButton(
-              checked: checked,
-              progress: shared ? TaskLogic.progress(task) : null,
-              color: priorityColor(task.priority, cs),
-              onTap: _tap,
-              semanticLabel: task.title,
+            Opacity(
+              opacity: blocked ? 0.45 : 1,
+              child: CheckButton(
+                checked: checked,
+                progress: shared ? TaskLogic.progress(task) : null,
+                color: priorityColor(task.priority, cs),
+                onTap: _tap,
+                semanticLabel: task.title,
+              ),
             ),
             Expanded(
               child: Padding(
@@ -208,38 +257,45 @@ class _TaskTileState extends State<TaskTile> {
                         decorationColor: muted,
                         color: struck ? muted : cs.onSurface,
                       ),
-                      child: Text(task.title, maxLines: 3, overflow: TextOverflow.ellipsis),
+                      child: Text(task.title),
                     ),
-                    if (spans.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text.rich(
-                        TextSpan(children: spans),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.bodySmall?.copyWith(color: muted),
-                      ),
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Wrap(spacing: 12, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: meta),
                     ],
                   ],
                 ),
               ),
             ),
-            if (task.assigneeIds.isNotEmpty && space != null && !space.isPersonal)
+            if (task.assigneeIds.isNotEmpty && project != null && project.isShared)
               Padding(
                 padding: const EdgeInsets.only(top: 12, left: 10),
-                child: AvatarStack(task: task, space: space),
+                child: AvatarStack(task: task, project: project),
+              ),
+            if (widget.childCount > 0)
+              IconButton(
+                tooltip: context.tr(widget.collapsed ? 'showSubtasks' : 'hideSubtasks'),
+                visualDensity: VisualDensity.compact,
+                onPressed: widget.onToggleCollapse,
+                icon: AnimatedRotation(
+                  turns: widget.collapsed ? -0.25 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: const Icon(Icons.expand_more_rounded),
+                ),
               ),
           ],
         ),
       ),
     );
 
-    final canPostpone = _canPostpone;
+    final canReschedule = _canReschedule;
+    final today = DateTime(now.year, now.month, now.day);
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 300),
       opacity: _pending ? 0.55 : 1,
       child: Dismissible(
-        key: ValueKey('swipe-${task.spaceId}-${task.id}'),
-        direction: canPostpone ? DismissDirection.horizontal : DismissDirection.startToEnd,
+        key: ValueKey('swipe-${task.projectId}-${task.id}'),
+        direction: canReschedule ? DismissDirection.horizontal : DismissDirection.startToEnd,
         dismissThresholds: const {DismissDirection.startToEnd: 0.3, DismissDirection.endToStart: 0.3},
         background: _SwipeBg(
           color: context.duha.success,
@@ -249,20 +305,53 @@ class _TaskTileState extends State<TaskTile> {
         ),
         secondaryBackground: _SwipeBg(
           color: context.duha.accent,
-          icon: Icons.wb_twilight_rounded,
-          label: context.tr('tomorrow'),
+          icon: overdue ? AppIcons.today : Icons.wb_twilight_rounded,
+          label: context.tr(overdue ? 'today' : 'tomorrow'),
           alignment: Alignment.centerRight,
         ),
         confirmDismiss: (dir) async {
           if (dir == DismissDirection.startToEnd) {
             _tap();
+          } else if (overdue) {
+            TaskTile.reschedule(context, task, today, context.tr('movedToday', {'task': task.title}));
           } else {
-            _postpone();
+            TaskTile.reschedule(
+              context,
+              task,
+              today.add(const Duration(days: 1)),
+              context.tr('movedTomorrow', {'task': task.title}),
+            );
           }
           return false;
         },
         child: row,
       ),
+    );
+  }
+}
+
+class _Meta extends StatelessWidget {
+  const _Meta({required this.icon, required this.text, required this.color, this.leading});
+
+  final IconData icon;
+  final String text;
+  final Color color;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        leading ?? Icon(icon, size: 15, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            text,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -283,22 +372,33 @@ class _SwipeBg extends StatelessWidget {
       color: color,
       alignment: alignment,
       padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (!left) Text(label, style: TextStyle(color: on, fontWeight: FontWeight.w700)),
-        if (!left) const SizedBox(width: 8),
-        Icon(icon, color: on),
-        if (left) const SizedBox(width: 8),
-        if (left) Text(label, style: TextStyle(color: on, fontWeight: FontWeight.w700)),
-      ]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!left)
+            Text(
+              label,
+              style: TextStyle(color: on, fontWeight: FontWeight.w700),
+            ),
+          if (!left) const SizedBox(width: 8),
+          Icon(icon, color: on),
+          if (left) const SizedBox(width: 8),
+          if (left)
+            Text(
+              label,
+              style: TextStyle(color: on, fontWeight: FontWeight.w700),
+            ),
+        ],
+      ),
     );
   }
 }
 
 class AvatarStack extends StatelessWidget {
-  const AvatarStack({super.key, required this.task, required this.space});
+  const AvatarStack({super.key, required this.task, required this.project});
 
   final TaskItem task;
-  final Space space;
+  final Project project;
 
   @override
   Widget build(BuildContext context) {
@@ -306,63 +406,43 @@ class AvatarStack extends StatelessWidget {
     return SizedBox(
       width: 18.0 * ids.length + 10,
       height: 28,
-      child: Stack(children: [
-        for (var i = 0; i < ids.length; i++)
-          Positioned(
-            left: 18.0 * i,
-            child: MemberAvatar(
-              name: space.nameOf(ids[i]),
-              radius: 13,
-              done: task.type == TaskType.shared && task.parts[ids[i]]?.done == true,
+      child: Stack(
+        children: [
+          for (var i = 0; i < ids.length; i++)
+            Positioned(
+              left: 18.0 * i,
+              child: MemberAvatar(
+                name: project.nameOf(ids[i]),
+                radius: 13,
+                done: task.type == TaskType.shared && task.parts[ids[i]]?.done == true,
+              ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }
 
-/// Lista zadataka po sekcijama (kasni, u toku, za uraditi, završeno).
-class TaskSections extends StatelessWidget {
-  const TaskSections({
-    super.key,
-    required this.space,
-    required this.open,
-    this.done = const [],
-    this.showProject = true,
-    this.header,
-    this.empty,
-  });
+/// Lista zadataka u zbirnim prikazima (Danas, Kalendar, Pretraga): svaki
+/// zadatak sa svojim projektom.
+class TaskListSection extends StatelessWidget {
+  const TaskListSection({super.key, required this.title, required this.tasks, this.color, this.trailing});
 
-  final Space space;
-  final List<TaskItem> open;
-  final List<TaskItem> done;
-  final bool showProject;
-  final Widget? header;
-  final Widget? empty;
+  final String title;
+  final List<TaskItem> tasks;
+  final Color? color;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final now = DateTime.now();
-    final overdue = open.where((t) => TaskLogic.isOverdue(t, now)).toList();
-    final progress = open.where((t) => !overdue.contains(t) && t.status == TaskStatus.inProgress).toList();
-    final todo = open.where((t) => !overdue.contains(t) && t.status == TaskStatus.todo).toList();
-    var i = 0;
-    List<Widget> section(String label, List<TaskItem> list, {Color? color}) => [
-          if (list.isNotEmpty) SectionHeader(label, color: color, count: list.length),
-          for (final t in list)
-            TaskTile(task: t, space: space, showProject: showProject, index: i++),
-        ];
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 120),
+    if (tasks.isEmpty) return const SizedBox.shrink();
+    final data = context.read<AppData>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ?header,
-        if (open.isEmpty && done.isEmpty)
-          empty ?? EmptyState(icon: Icons.inbox_outlined, text: context.tr('emptyList')),
-        ...section(context.tr('overdue'), overdue, color: cs.error),
-        ...section(context.tr('statusInProgress'), progress, color: cs.primary),
-        ...section(context.tr('statusTodo'), todo),
-        ...section(context.tr('statusDone'), done),
+        SectionHeader(title, color: color, count: tasks.length, trailing: trailing),
+        for (final t in tasks)
+          TaskTile(task: t, project: data.projectById(t.projectId), showProject: true, showPath: true),
       ],
     );
   }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Danas</string>
+    <string name="widget_description">Današnji zadaci: štiklirajte ih ili dodajte novi.</string>
+    <string name="widget_empty">Za danas nema zadataka.</string>
+    <string name="widget_add">Dodaj zadatak</string>
+    <string name="widget_check">Označi kao završeno</string>
+</resources>

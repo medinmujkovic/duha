@@ -32,9 +32,7 @@ class SprintLogic {
     final last = _day(now).isBefore(_day(s.end)) ? _day(now) : _day(s.end);
     for (var d = _day(s.start); !d.isAfter(last); d = DateTime(d.year, d.month, d.day + 1)) {
       final endOfDay = DateTime(d.year, d.month, d.day, 23, 59, 59);
-      final done = tasks
-          .where((t) => t.isDone && t.completedAt != null && !t.completedAt!.isAfter(endOfDay))
-          .length;
+      final done = tasks.where((t) => t.isDone && t.completedAt != null && !t.completedAt!.isAfter(endOfDay)).length;
       out.add(BurnPoint(d, (total - done).toDouble()));
     }
     return out;

@@ -26,8 +26,7 @@ class CheckButton extends StatefulWidget {
 }
 
 class _CheckButtonState extends State<CheckButton> with SingleTickerProviderStateMixin {
-  late final AnimationController _pop =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
+  late final AnimationController _pop = AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
 
   @override
   void didUpdateWidget(CheckButton old) {
@@ -101,8 +100,7 @@ class _CheckButtonState extends State<CheckButton> with SingleTickerProviderStat
                         duration: const Duration(milliseconds: 180),
                         transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                         child: widget.checked
-                            ? Icon(Icons.check_rounded,
-                                key: const ValueKey(1), size: inner * 0.68, color: Colors.white)
+                            ? Icon(Icons.check_rounded, key: const ValueKey(1), size: inner * 0.68, color: Colors.white)
                             : const SizedBox(key: ValueKey(0)),
                       ),
                     ),

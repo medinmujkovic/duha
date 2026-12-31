@@ -2,7 +2,7 @@ import 'package:duha_app/logic/goal_logic.dart';
 import 'package:duha_app/logic/habit_logic.dart';
 import 'package:duha_app/logic/sprint_logic.dart';
 import 'package:duha_app/models/habit.dart';
-import 'package:duha_app/models/space.dart';
+import 'package:duha_app/models/project.dart';
 import 'package:duha_app/models/sprint.dart';
 import 'package:duha_app/models/task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,9 +14,12 @@ void main() {
 
   group('Navike', () {
     test('niz se ne prekida dok današnji dan nije urađen', () {
-      final h = Habit(id: 'h', spaceId: 's', name: 'Čitanje', log: days([
-        DateTime(2026, 12, 7), DateTime(2026, 12, 8), DateTime(2026, 12, 9),
-      ]));
+      final h = Habit(
+        id: 'h',
+        projectId: 's',
+        name: 'Čitanje',
+        log: days([DateTime(2026, 12, 7), DateTime(2026, 12, 8), DateTime(2026, 12, 9)]),
+      );
       expect(HabitLogic.currentStreak(h, now), 3);
       final done = h.copyWith(log: {...h.log, HabitLogic.key(now)});
       expect(HabitLogic.currentStreak(done, now), 4);
@@ -24,24 +27,38 @@ void main() {
 
     test('nezakazani dani ne prekidaju niz', () {
       // Samo ponedjeljak, srijeda, petak
-      final h = Habit(id: 'h', spaceId: 's', name: 'Trening', days: const [1, 3, 5], log: days([
-        DateTime(2026, 12, 4), DateTime(2026, 12, 7), DateTime(2026, 12, 9),
-      ]));
+      final h = Habit(
+        id: 'h',
+        projectId: 's',
+        name: 'Trening',
+        days: const [1, 3, 5],
+        log: days([DateTime(2026, 12, 4), DateTime(2026, 12, 7), DateTime(2026, 12, 9)]),
+      );
       expect(HabitLogic.currentStreak(h, now), 3);
     });
 
     test('propušten dan prekida niz, najduži niz ostaje', () {
-      final h = Habit(id: 'h', spaceId: 's', name: 'Voda', log: days([
-        DateTime(2026, 12, 1), DateTime(2026, 12, 2), DateTime(2026, 12, 3),
-        DateTime(2026, 12, 5), DateTime(2026, 12, 9),
-      ]));
+      final h = Habit(
+        id: 'h',
+        projectId: 's',
+        name: 'Voda',
+        log: days([
+          DateTime(2026, 12, 1),
+          DateTime(2026, 12, 2),
+          DateTime(2026, 12, 3),
+          DateTime(2026, 12, 5),
+          DateTime(2026, 12, 9),
+        ]),
+      );
       expect(HabitLogic.currentStreak(h, now), 1);
       expect(HabitLogic.bestStreak(h, now), 3);
     });
 
     test('uspješnost računa samo zakazane dane od pravljenja navike', () {
       final h = Habit(
-        id: 'h', spaceId: 's', name: 'Šetnja',
+        id: 'h',
+        projectId: 's',
+        name: 'Šetnja',
         createdAt: DateTime(2026, 12, 6),
         log: days([DateTime(2026, 12, 6), DateTime(2026, 12, 8)]),
       );
@@ -51,13 +68,21 @@ void main() {
   });
 
   group('Sprint', () {
-    final s = Sprint(id: 'sp', spaceId: 's', name: 'Sprint 1',
-        start: DateTime(2026, 12, 7), end: DateTime(2026, 12, 11));
+    final s = Sprint(
+      id: 'sp',
+      projectId: 's',
+      name: 'Sprint 1',
+      start: DateTime(2026, 12, 7),
+      end: DateTime(2026, 12, 11),
+    );
     TaskItem t(String id, {DateTime? doneAt}) => TaskItem(
-          id: id, spaceId: 's', title: id, createdBy: 'a',
-          status: doneAt == null ? TaskStatus.todo : TaskStatus.done,
-          completedAt: doneAt,
-        );
+      id: id,
+      projectId: 's',
+      title: id,
+      createdBy: 'a',
+      status: doneAt == null ? TaskStatus.todo : TaskStatus.done,
+      completedAt: doneAt,
+    );
 
     test('stvarna linija prati završene zadatke po danima', () {
       final tasks = [
@@ -82,14 +107,33 @@ void main() {
 
   test('napredak cilja je prosjek koraka, projekata i navika', () {
     final g = Goal(
-      id: 'g', spaceId: 's', title: 'Akreditacija',
+      id: 'g',
+      projectId: 's',
+      title: 'Akreditacija',
       projectIds: const ['p1'],
-      milestones: const [Milestone(text: 'a', done: true), Milestone(text: 'b')],
+      milestones: const [
+        Milestone(text: 'a', done: true),
+        Milestone(text: 'b'),
+      ],
     );
-    final progress = GoalLogic.progress(g,
-        projects: {'p1': const Project(id: 'p1', spaceId: 's', name: 'P', taskCount: 4, doneCount: 3)},
-        habits: const {},
-        now: now);
+    final progress = GoalLogic.progress(
+      g,
+      projects: {
+        'p1': const Project(
+          id: 'p1',
+          name: 'P',
+          isInbox: false,
+          ownerId: 'a',
+          memberIds: ['a'],
+          roles: {},
+          memberNames: {},
+          taskCount: 4,
+          doneCount: 3,
+        ),
+      },
+      habits: const {},
+      now: now,
+    );
     expect(progress, closeTo((0.5 + 0.75) / 2, 1e-9));
   });
 }

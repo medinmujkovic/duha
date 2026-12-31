@@ -1,9 +1,16 @@
 /// Ugrađeni šabloni projekata. Zadatak: naslov, rok u danima od početka
 /// projekta (ili null) i prioritet (0 nizak do 3 hitno).
 class ProjectTemplate {
-  const ProjectTemplate({required this.id, required this.name, required this.tasks, this.color = 0xFF5C6BC0});
+  const ProjectTemplate({
+    required this.id,
+    required this.name,
+    required this.tasks,
+    this.color = 0xFF5C6BC0,
+    this.emoji = '📋',
+  });
 
   final String id;
+  final String emoji;
   final Map<String, String> name;
   final List<TemplateTask> tasks;
   final int color;
@@ -19,13 +26,13 @@ class TemplateTask {
   final int? day;
   final int priority;
 
-  Map<String, dynamic> toMap(String lang) =>
-      {'title': lang == 'bs' ? bs : en, 'offsetDays': day, 'priority': priority};
+  Map<String, dynamic> toMap(String lang) => {'title': lang == 'bs' ? bs : en, 'offsetDays': day, 'priority': priority};
 }
 
 const builtInTemplates = [
   ProjectTemplate(
     id: 'audit',
+    emoji: '📋',
     name: {'bs': 'Priprema audita', 'en': 'Audit preparation'},
     color: 0xFF3949AB,
     tasks: [
@@ -40,6 +47,7 @@ const builtInTemplates = [
   ),
   ProjectTemplate(
     id: 'meeting',
+    emoji: '🗓️',
     name: {'bs': 'Sedmični sastanak', 'en': 'Weekly meeting'},
     color: 0xFF0E7C66,
     tasks: [
@@ -51,6 +59,7 @@ const builtInTemplates = [
   ),
   ProjectTemplate(
     id: 'event',
+    emoji: '🎉',
     name: {'bs': 'Organizacija događaja', 'en': 'Event planning'},
     color: 0xFFF4511E,
     tasks: [
@@ -64,6 +73,7 @@ const builtInTemplates = [
   ),
   ProjectTemplate(
     id: 'move',
+    emoji: '📦',
     name: {'bs': 'Selidba', 'en': 'Moving house'},
     color: 0xFF8E24AA,
     tasks: [
@@ -77,6 +87,7 @@ const builtInTemplates = [
   ),
   ProjectTemplate(
     id: 'study',
+    emoji: '📚',
     name: {'bs': 'Priprema ispita', 'en': 'Exam preparation'},
     color: 0xFF00838F,
     tasks: [

@@ -25,8 +25,7 @@ class QuickAddResult {
   });
 
   bool get hasExtras =>
-      due != null || priority != null || tags.isNotEmpty || mentions.isNotEmpty ||
-      recurrence != Recurrence.none;
+      due != null || priority != null || tags.isNotEmpty || mentions.isNotEmpty || recurrence != Recurrence.none;
 }
 
 /// Prepoznaje datum, vrijeme, prioritet, oznake i ponavljanje u jednoj
@@ -38,17 +37,28 @@ class QuickAddParser {
   static const _end = r'(?=$|\s|[,.;!?])';
   static const _start = r'(?<=^|\s)';
 
-  static RegExp _w(String body) =>
-      RegExp('$_start(?:$body)$_end', caseSensitive: false, unicode: true);
+  static RegExp _w(String body) => RegExp('$_start(?:$body)$_end', caseSensitive: false, unicode: true);
 
   static const _weekdays = <String, int>{
-    'ponedjeljak': 1, 'ponedeljak': 1, 'monday': 1,
-    'utorak': 2, 'tuesday': 2,
-    'srijeda': 3, 'srijedu': 3, 'wednesday': 3,
-    'četvrtak': 4, 'cetvrtak': 4, 'thursday': 4,
-    'petak': 5, 'friday': 5,
-    'subota': 6, 'subotu': 6, 'saturday': 6,
-    'nedjelja': 7, 'nedjelju': 7, 'sunday': 7,
+    'ponedjeljak': 1,
+    'ponedeljak': 1,
+    'monday': 1,
+    'utorak': 2,
+    'tuesday': 2,
+    'srijeda': 3,
+    'srijedu': 3,
+    'wednesday': 3,
+    'četvrtak': 4,
+    'cetvrtak': 4,
+    'thursday': 4,
+    'petak': 5,
+    'friday': 5,
+    'subota': 6,
+    'subotu': 6,
+    'saturday': 6,
+    'nedjelja': 7,
+    'nedjelju': 7,
+    'sunday': 7,
   };
 
   static QuickAddResult parse(String input, DateTime now) {
@@ -78,8 +88,10 @@ class QuickAddParser {
     }
 
     // Ponavljanje (prvo duži izrazi, da "svaki radni dan" ne postane "svaki dan")
-    cut(_w(r'svaki radni dan|svakog radnog dana|radnim danima|every weekday|weekdays'),
-        (_) => recurrence = Recurrence.weekdays);
+    cut(
+      _w(r'svaki radni dan|svakog radnog dana|radnim danima|every weekday|weekdays'),
+      (_) => recurrence = Recurrence.weekdays,
+    );
     cut(_w(r'(?:svakih|every)\s+(\d{1,2})\s+(?:dana|days)'), (m) {
       final n = int.parse(m.group(1)!);
       if (n >= 2) {
@@ -90,13 +102,29 @@ class QuickAddParser {
     if (recurrence == Recurrence.none) {
       // "svake srijede i petka", "every monday and thursday"
       const names = {
-        'ponedjeljka': 1, 'ponedeljka': 1, 'monday': 1, 'mondays': 1,
-        'utorka': 2, 'tuesday': 2, 'tuesdays': 2,
-        'srijede': 3, 'wednesday': 3, 'wednesdays': 3,
-        'četvrtka': 4, 'cetvrtka': 4, 'thursday': 4, 'thursdays': 4,
-        'petka': 5, 'friday': 5, 'fridays': 5,
-        'subote': 6, 'saturday': 6, 'saturdays': 6,
-        'nedjelje': 7, 'sunday': 7, 'sundays': 7,
+        'ponedjeljka': 1,
+        'ponedeljka': 1,
+        'monday': 1,
+        'mondays': 1,
+        'utorka': 2,
+        'tuesday': 2,
+        'tuesdays': 2,
+        'srijede': 3,
+        'wednesday': 3,
+        'wednesdays': 3,
+        'četvrtka': 4,
+        'cetvrtka': 4,
+        'thursday': 4,
+        'thursdays': 4,
+        'petka': 5,
+        'friday': 5,
+        'fridays': 5,
+        'subote': 6,
+        'saturday': 6,
+        'saturdays': 6,
+        'nedjelje': 7,
+        'sunday': 7,
+        'sundays': 7,
       };
       final day = names.keys.join('|');
       cut(_w('(?:svakog|svake|every)\\s+($day)(?:\\s*(?:,|i|and)\\s*($day))*'), (m) {
@@ -106,18 +134,16 @@ class QuickAddParser {
         recurrence = Recurrence.days;
       });
     }
-    cut(_w(r'svaki dan|svakog dana|svakodnevno|every day|everyday|daily'),
-        (_) => recurrence = Recurrence.daily);
-    cut(_w(r'svake sedmice|svaku sedmicu|sedmično|sedmicno|every week|weekly'),
-        (_) => recurrence = Recurrence.weekly);
-    cut(_w(r'svakog mjeseca|svaki mjesec|mjesečno|mjesecno|every month|monthly'),
-        (_) => recurrence = Recurrence.monthly);
+    cut(_w(r'svaki dan|svakog dana|svakodnevno|every day|everyday|daily'), (_) => recurrence = Recurrence.daily);
+    cut(_w(r'svake sedmice|svaku sedmicu|sedmično|sedmicno|every week|weekly'), (_) => recurrence = Recurrence.weekly);
+    cut(
+      _w(r'svakog mjeseca|svaki mjesec|mjesečno|mjesecno|every month|monthly'),
+      (_) => recurrence = Recurrence.monthly,
+    );
 
     // Oznake i spominjanja
-    cut(RegExp(r'(?<=^|\s)#([\p{L}\p{N}_\-]+)', unicode: true),
-        (m) => tags.add(m.group(1)!), once: false);
-    cut(RegExp(r'(?<=^|\s)@([\p{L}\p{N}_\-.]+)', unicode: true),
-        (m) => mentions.add(m.group(1)!), once: false);
+    cut(RegExp(r'(?<=^|\s)#([\p{L}\p{N}_\-]+)', unicode: true), (m) => tags.add(m.group(1)!), once: false);
+    cut(RegExp(r'(?<=^|\s)@([\p{L}\p{N}_\-.]+)', unicode: true), (m) => mentions.add(m.group(1)!), once: false);
 
     // Prioritet
     final prio = <RegExp, int>{
@@ -200,8 +226,7 @@ class QuickAddParser {
         switch (i) {
           case 0:
             final g3 = m.group(3)?.toLowerCase();
-            setTime(h, int.tryParse(m.group(2) ?? '') ?? 0,
-                g3 == 'am' || g3 == 'pm' ? g3 : null);
+            setTime(h, int.tryParse(m.group(2) ?? '') ?? 0, g3 == 'am' || g3 == 'pm' ? g3 : null);
           case 1:
             setTime(h, int.parse(m.group(2)!), m.group(3));
           case 2:

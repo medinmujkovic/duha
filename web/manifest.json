@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0B5F58",
     "theme_color": "#0B5F58",
-    "description": "Zadaci, navike, projekti i timovi na jednom mjestu.",
+    "description": "Zadaci, podzadaci, projekti i navike. Sami ili zajedno.",
     "orientation": "any",
     "prefer_related_applications": false,
     "lang": "bs",
@@ -35,5 +35,7 @@
             "type": "image/png",
             "purpose": "maskable"
         }
-    ]
+    ],
+    "id": "/",
+    "scope": "."
 }

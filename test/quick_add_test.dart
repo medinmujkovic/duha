@@ -64,8 +64,11 @@ void main() {
   });
 
   test('prepoznaje spomenute članove', () {
-    final ids = QuickAddParser.mentionedIds(
-        'Hej @amra i @MirsadH, pogledajte', {'u1': 'Amra Kovač', 'u2': 'Mirsad H', 'u3': 'Ena'});
+    final ids = QuickAddParser.mentionedIds('Hej @amra i @MirsadH, pogledajte', {
+      'u1': 'Amra Kovač',
+      'u2': 'Mirsad H',
+      'u3': 'Ena',
+    });
     expect(ids, unorderedEquals(['u1', 'u2']));
   });
 

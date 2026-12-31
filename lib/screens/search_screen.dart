@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../models/habit.dart';
 import '../models/message.dart';
-import '../models/space.dart';
+import '../models/project.dart';
 import '../models/sprint.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
@@ -15,7 +15,6 @@ import '../ui/task_tile.dart';
 import 'goals_screen.dart';
 import 'habits_screen.dart';
 import 'project_screen.dart';
-import 'space_screen.dart';
 
 /// Pretraga zadataka, projekata, ciljeva, navika i poruka na jednom mjestu.
 class SearchScreen extends StatefulWidget {
@@ -48,17 +47,20 @@ class _SearchScreenState extends State<SearchScreen> {
   Timer? _debounce;
   String _query = '';
 
-  /// Poruke se učitavaju tek kad se otvori pretraga (zadnjih 300 po grupi).
+  /// Poruke se učitavaju tek kad se otvori pretraga (zadnjih 300 po projektu).
   final Map<String, List<Message>> _messages = {};
 
   @override
   void initState() {
     super.initState();
     final data = context.read<AppData>();
-    for (final g in data.groups) {
-      data.repo.recentMessages(g.id).then((m) {
-        if (mounted) setState(() => _messages[g.id] = m);
-      }).catchError((Object _) {});
+    for (final g in data.sharedProjects) {
+      data.repo
+          .recentMessages(g.id)
+          .then((m) {
+            if (mounted) setState(() => _messages[g.id] = m);
+          })
+          .catchError((Object _) {});
     }
   }
 
@@ -87,31 +89,38 @@ class _SearchScreenState extends State<SearchScreen> {
       for (final t in data.allOpenTasks)
         if (SearchScreen.matches('${t.title} ${t.description} ${t.tags.join(' ')}', q)) t,
     ];
-    final projects = [for (final p in data.allProjects) if (SearchScreen.matches('${p.name} ${p.description}', q)) p];
-    final goals = <Goal>[
-      for (final g in data.allGoals) if (SearchScreen.matches('${g.title} ${g.description}', q)) g,
+    final projects = [
+      for (final p in data.realProjects)
+        if (SearchScreen.matches('${p.name} ${p.sections.map((s) => s.name).join(' ')}', q)) p,
     ];
-    final habits = <Habit>[for (final h in data.habits) if (SearchScreen.matches(h.name, q)) h];
-    final messages = <(Space, Message)>[
+    final goals = <Goal>[
+      for (final g in data.allGoals)
+        if (SearchScreen.matches('${g.title} ${g.description}', q)) g,
+    ];
+    final habits = <Habit>[
+      for (final h in data.habits)
+        if (SearchScreen.matches(h.name, q)) h,
+    ];
+    final messages = <(Project, Message)>[
       for (final e in _messages.entries)
         for (final m in e.value)
-          if (SearchScreen.matches('${m.text} ${m.authorName}', q) && data.spaceById(e.key) != null)
-            (data.spaceById(e.key)!, m),
+          if (SearchScreen.matches('${m.text} ${m.authorName}', q) && data.projectById(e.key) != null)
+            (data.projectById(e.key)!, m),
     ];
-    final none = q.trim().isNotEmpty &&
-        tasks.isEmpty && projects.isEmpty && goals.isEmpty && habits.isEmpty && messages.isEmpty;
+    final none =
+        q.trim().isNotEmpty && tasks.isEmpty && projects.isEmpty && goals.isEmpty && habits.isEmpty && messages.isEmpty;
 
     ListTile tile(IconData icon, Color color, String title, String? sub, VoidCallback onTap) => ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
-          leading: CircleAvatar(
-            radius: 20,
-            backgroundColor: color.withValues(alpha: 0.14),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: sub == null ? null : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
-          onTap: onTap,
-        );
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+      leading: CircleAvatar(
+        radius: 20,
+        backgroundColor: color.withValues(alpha: 0.14),
+        child: Icon(icon, color: color, size: 20),
+      ),
+      title: Text(title),
+      subtitle: sub == null ? null : Text(sub),
+      onTap: onTap,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -144,37 +153,68 @@ class _SearchScreenState extends State<SearchScreen> {
       body: q.trim().isEmpty
           ? EmptyState(icon: Icons.search_rounded, text: context.tr('searchIntro'))
           : none
-              ? EmptyState(icon: Icons.search_off_rounded, text: context.tr('searchNone', {'q': q.trim()}))
-              : ListView(padding: const EdgeInsets.only(bottom: 40), children: [
-                  if (tasks.isNotEmpty) SectionHeader(context.tr('tasks'), count: tasks.length),
-                  for (final t in tasks.take(30)) TaskTile(task: t, space: data.spaceById(t.spaceId), showSpace: true),
-                  if (projects.isNotEmpty) SectionHeader(context.tr('projects'), count: projects.length),
-                  for (final p in projects)
-                    tile(Icons.folder_rounded, Color(p.colorValue), p.name, data.spaceById(p.spaceId)?.name,
-                        () => Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => ProjectScreen(spaceId: p.spaceId, projectId: p.id)))),
-                  if (goals.isNotEmpty) SectionHeader(context.tr('goals'), count: goals.length),
-                  for (final g in goals)
-                    tile(Icons.flag_rounded, Color(g.colorValue), g.title, data.spaceById(g.spaceId)?.name,
-                        () => Navigator.of(context)
-                            .push(MaterialPageRoute(builder: (_) => GoalDetailScreen(spaceId: g.spaceId, goalId: g.id)))),
-                  if (habits.isNotEmpty) SectionHeader(context.tr('habits'), count: habits.length),
-                  for (final h in habits)
-                    tile(Icons.local_fire_department_rounded, Color(h.colorValue), '${h.emoji} ${h.name}', null,
-                        () => Navigator.of(context)
-                            .push(MaterialPageRoute(builder: (_) => HabitDetailScreen(habitId: h.id)))),
-                  if (messages.isNotEmpty) SectionHeader(context.tr('messages'), count: messages.length),
-                  for (final (s, m) in messages.take(30))
-                    tile(Icons.chat_bubble_rounded, cs.primary, m.text, '${m.authorName}, ${s.name}',
-                        () => Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => SpaceScreen(spaceId: s.id, initialTab: 'chat')))),
-                  if (q.isNotEmpty && messages.isEmpty && _messages.length < data.groups.length)
-                    Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(context.tr('searchLoadingMessages'),
-                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ? EmptyState(icon: Icons.search_off_rounded, text: context.tr('searchNone', {'q': q.trim()}))
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 40),
+              children: [
+                if (tasks.isNotEmpty) SectionHeader(context.tr('tasks'), count: tasks.length),
+                for (final t in tasks.take(30))
+                  TaskTile(task: t, project: data.projectById(t.projectId), showProject: true, showPath: true),
+                if (projects.isNotEmpty) SectionHeader(context.tr('projects'), count: projects.length),
+                for (final p in projects)
+                  tile(
+                    Icons.folder_rounded,
+                    Color(p.colorValue),
+                    '${p.emoji} ${p.name}'.trim(),
+                    p.isShared ? context.tr('membersCount', {'n': '${p.memberIds.length}'}) : null,
+                    () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProjectScreen(projectId: p.id))),
+                  ),
+                if (goals.isNotEmpty) SectionHeader(context.tr('goals'), count: goals.length),
+                for (final g in goals)
+                  tile(
+                    Icons.flag_rounded,
+                    Color(g.colorValue),
+                    g.title,
+                    data.projectById(g.projectId)?.name,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => GoalDetailScreen(projectId: g.projectId, goalId: g.id),
+                      ),
                     ),
-                ]),
+                  ),
+                if (habits.isNotEmpty) SectionHeader(context.tr('habits'), count: habits.length),
+                for (final h in habits)
+                  tile(
+                    Icons.local_fire_department_rounded,
+                    Color(h.colorValue),
+                    '${h.emoji} ${h.name}',
+                    null,
+                    () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => HabitDetailScreen(habitId: h.id))),
+                  ),
+                if (messages.isNotEmpty) SectionHeader(context.tr('messages'), count: messages.length),
+                for (final (s, m) in messages.take(30))
+                  tile(
+                    Icons.chat_bubble_rounded,
+                    cs.primary,
+                    m.text,
+                    '${m.authorName}, ${s.name}',
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ProjectScreen(projectId: s.id, initialTab: 'chat'),
+                      ),
+                    ),
+                  ),
+                if (q.isNotEmpty && messages.isEmpty && _messages.length < data.sharedProjects.length)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      context.tr('searchLoadingMessages'),
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }

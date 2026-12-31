@@ -3,16 +3,16 @@ import 'package:duha_app/models/task.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 TaskItem shared(List<String> who, {Recurrence r = Recurrence.none, DateTime? due}) => TaskItem(
-      id: 'task1',
-      spaceId: 's1',
-      title: 'Prezentacija',
-      type: TaskType.shared,
-      assigneeIds: who,
-      parts: {for (final id in who) id: const TaskPart()},
-      createdBy: 'a',
-      recurrence: r,
-      dueDate: due,
-    );
+  id: 'task1',
+  projectId: 's1',
+  title: 'Prezentacija',
+  type: TaskType.shared,
+  assigneeIds: who,
+  parts: {for (final id in who) id: const TaskPart()},
+  createdBy: 'a',
+  recurrence: r,
+  dueDate: due,
+);
 
 void main() {
   final now = DateTime(2026, 12, 10, 12);
@@ -51,10 +51,7 @@ void main() {
     });
 
     test('prepoznaje zadatak koji treba zatvoriti (istovremeni rad bez interneta)', () {
-      final t = shared(['a', 'b']).copyWith(parts: {
-        'a': const TaskPart(done: true),
-        'b': const TaskPart(done: true),
-      });
+      final t = shared(['a', 'b']).copyWith(parts: {'a': const TaskPart(done: true), 'b': const TaskPart(done: true)});
       expect(TaskLogic.needsReconcile(t), isTrue);
       expect(TaskLogic.needsReconcile(t.copyWith(status: TaskStatus.done)), isFalse);
     });
@@ -62,7 +59,7 @@ void main() {
 
   group('Ostale vrste', () {
     test('lični zadatak se završava i ponovo otvara', () {
-      var t = const TaskItem(id: 't', spaceId: 's', title: 'x', createdBy: 'a', assigneeIds: ['a']);
+      var t = const TaskItem(id: 't', projectId: 's', title: 'x', createdBy: 'a', assigneeIds: ['a']);
       t = TaskLogic.applyToggle(t, 'a', true, now);
       expect(t.isDone, isTrue);
       t = TaskLogic.applyToggle(t, 'a', false, now);
@@ -71,25 +68,20 @@ void main() {
     });
 
     test('"za bilo koga" može završiti svaki član', () {
-      const t = TaskItem(
-          id: 't', spaceId: 's', title: 'x', createdBy: 'a', type: TaskType.anyone);
+      const t = TaskItem(id: 't', projectId: 's', title: 'x', createdBy: 'a', type: TaskType.anyone);
       expect(TaskLogic.applyToggle(t, 'z', true, now).completedBy, 'z');
     });
   });
 
   group('Ponavljanje', () {
     test('mjesečno pomjera kraj mjeseca na posljednji dan', () {
-      expect(TaskLogic.nextDueDate(DateTime(2027, 1, 31), Recurrence.monthly),
-          DateTime(2027, 2, 28));
-      expect(TaskLogic.nextDueDate(DateTime(2026, 12, 15, 8, 30), Recurrence.monthly),
-          DateTime(2027, 1, 15, 8, 30));
+      expect(TaskLogic.nextDueDate(DateTime(2027, 1, 31), Recurrence.monthly), DateTime(2027, 2, 28));
+      expect(TaskLogic.nextDueDate(DateTime(2026, 12, 15, 8, 30), Recurrence.monthly), DateTime(2027, 1, 15, 8, 30));
     });
 
     test('sedmično i dnevno', () {
-      expect(TaskLogic.nextDueDate(DateTime(2026, 12, 29), Recurrence.weekly),
-          DateTime(2027, 1, 5));
-      expect(TaskLogic.nextDueDate(DateTime(2026, 12, 31), Recurrence.daily),
-          DateTime(2027, 1, 1));
+      expect(TaskLogic.nextDueDate(DateTime(2026, 12, 29), Recurrence.weekly), DateTime(2027, 1, 5));
+      expect(TaskLogic.nextDueDate(DateTime(2026, 12, 31), Recurrence.daily), DateTime(2027, 1, 1));
     });
 
     test('novi primjerak ima predvidiv ID i resetovane dijelove', () {
@@ -115,15 +107,19 @@ void main() {
   group('Prikazi', () {
     test('zajednički zadatak nestaje iz "Danas" kad završim svoj dio', () {
       var t = shared(['a', 'b']);
-      expect(TaskLogic.isMine(t, 'a', personalSpace: false), isTrue);
+      expect(TaskLogic.isMine(t, 'a', personal: false), isTrue);
       t = TaskLogic.applyToggle(t, 'a', true, now);
-      expect(TaskLogic.isMine(t, 'a', personalSpace: false), isFalse);
-      expect(TaskLogic.isMine(t, 'b', personalSpace: false), isTrue);
+      expect(TaskLogic.isMine(t, 'a', personal: false), isFalse);
+      expect(TaskLogic.isMine(t, 'b', personal: false), isTrue);
     });
 
     test('kašnjenje uzima u obzir vrijeme roka', () {
-      final t = const TaskItem(id: 't', spaceId: 's', title: 'x', createdBy: 'a')
-          .copyWith(dueDate: DateTime(2026, 12, 10, 11), hasDueTime: true);
+      final t = const TaskItem(
+        id: 't',
+        projectId: 's',
+        title: 'x',
+        createdBy: 'a',
+      ).copyWith(dueDate: DateTime(2026, 12, 10, 11), hasDueTime: true);
       expect(TaskLogic.isOverdue(t, now), isTrue);
       expect(TaskLogic.isOverdue(t.copyWith(hasDueTime: false), now), isFalse);
     });

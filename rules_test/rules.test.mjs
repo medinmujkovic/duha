@@ -51,17 +51,56 @@ await check('član ne može sebi dati ulogu administratora', () => assertFails(B
 await check('član mijenja svoje ime', () => assertSucceeds(B.doc('spaces/g1').update({ 'memberNames.b': 'Belma K.' })));
 await check('član ne mijenja tuđe ime', () => assertFails(B.doc('spaces/g1').update({ 'memberNames.c': 'X' })));
 
-await check('član pravi projekat', () => assertSucceeds(B.doc('spaces/g1/projects/p1').set({ name: 'GMO', createdBy: 'b', taskCount: 0, doneCount: 0 })));
+await check('član dodaje sekciju', () =>
+  assertSucceeds(B.doc('spaces/g1').update({ sections: [{ id: 's1', name: 'Priprema' }] })));
+await check('član ne mijenja vlastita polja ni naziv projekta', async () => {
+  await assertFails(B.doc('spaces/g1').update({ fields: [{ id: 'f', name: 'X', type: 'text' }] }));
+  await assertFails(B.doc('spaces/g1').update({ name: 'Drugo' }));
+});
+await check('upravitelj podešava vlastita polja i emoji', () =>
+  assertSucceeds(A.doc('spaces/g1').update({ fields: [{ id: 'f', name: 'Faza', type: 'text' }], emoji: '🧪' })));
+await check('projekat iz šablona: projekat, kod i zadaci u jednom paketu', async () => {
+  const b = A.batch();
+  b.set(A.doc('spaces/tpl'), { name: 'Audit', type: 'group', ownerId: 'a', memberIds: ['a'], roles: { a: 'owner' }, memberNames: { a: 'Amra' }, inviteCode: 'TPL234', sections: [], taskCount: 1, doneCount: 0, createdAt: ts });
+  b.set(A.doc('inviteCodes/TPL234'), { spaceId: 'tpl', createdBy: 'a' });
+  b.set(A.doc('spaces/tpl/tasks/x'), { title: 'Prvi', createdBy: 'a', status: 'todo', completedAt: null, createdAt: ts });
+  await assertSucceeds(b.commit());
+});
+await check('zadatak u tuđem projektu se ne može ubaciti uz lažno članstvo', async () => {
+  const b = X.batch();
+  b.set(X.doc('spaces/tpl/tasks/y'), { title: 'Upad', createdBy: 'x', status: 'todo', completedAt: null });
+  await assertFails(b.commit());
+});
+await check('novi projekti unutar grupe se više ne prave', () =>
+  assertFails(B.doc('spaces/g1/projects/p1').set({ name: 'GMO', createdBy: 'b' })));
 await check('zadatak + brojač projekta + aktivnost u paketu', async () => {
   const b = C.batch();
-  b.set(C.doc('spaces/g1/tasks/t1'), { title: 'Izvještaj', type: 'shared', status: 'todo', assigneeIds: ['b', 'c'], parts: { b: { done: false }, c: { done: false } }, createdBy: 'a', projectId: 'p1', completedAt: null, createdAt: ts });
-  b.update(C.doc('spaces/g1/projects/p1'), { taskCount: FV.increment(1) });
+  b.set(C.doc('spaces/g1/tasks/t1'), { title: 'Izvještaj', type: 'shared', status: 'todo', assigneeIds: ['b', 'c'], parts: { b: { done: false }, c: { done: false } }, createdBy: 'a', sectionId: 's1', description: 'Opis\n[ ] stavka', completedAt: null, createdAt: ts });
+  b.update(C.doc('spaces/g1'), { taskCount: FV.increment(1) });
   b.set(C.doc('spaces/g1/activity/x1'), { actorId: 'c', action: 'task_created', targetIds: ['b'], createdAt: ts });
   await assertSucceeds(b.commit());
 });
+await check('podzadatak tuđeg zadatka i brojač na roditelju', async () => {
+  const b = C.batch();
+  b.set(C.doc('spaces/g1/tasks/t2'), { title: 'Dio', parentId: 't1', type: 'single', status: 'todo', assigneeIds: ['c'], createdBy: 'c', completedAt: null, createdAt: ts });
+  b.update(C.doc('spaces/g1/tasks/t1'), { subCount: FV.increment(1) });
+  b.update(C.doc('spaces/g1'), { taskCount: FV.increment(1) });
+  await assertSucceeds(b.commit());
+});
+await check('ne-član ne mijenja brojače', async () => {
+  await assertFails(X.doc('spaces/g1/tasks/t1').update({ subCount: FV.increment(1) }));
+  await assertFails(X.doc('spaces/g1').update({ taskCount: FV.increment(1) }));
+});
+await check('brojači projekta ne idu uz druge promjene', () =>
+  assertFails(B.doc('spaces/g1').update({ taskCount: FV.increment(1), name: 'X' })));
+await check('učesnik štiklira stavku u opisu i upisuje vlastito polje', () =>
+  assertSucceeds(C.doc('spaces/g1/tasks/t1').update({ description: 'Opis\n[x] stavka', 'custom.f': 'Rad', updatedAt: ts })));
+await check('član premješta zadatak u sekciju (ploča)', () =>
+  assertSucceeds(B.doc('spaces/g1/tasks/t2').update({ sectionId: 's1', projectId: FV.delete(), updatedAt: ts })));
+await check('polje projectId se ne može ponovo postaviti', () =>
+  assertFails(B.doc('spaces/g1/tasks/t2').update({ sectionId: 's1', projectId: 'x', updatedAt: ts })));
 await check('ne-član ne vidi zadatke', () => assertFails(X.collection('spaces/g1/tasks').get()));
 await check('član čita otvorene zadatke', () => assertSucceeds(B.collection('spaces/g1/tasks').where('completedAt', '==', null).get()));
-await check('član ne preimenuje tuđi projekat', () => assertFails(C.doc('spaces/g1/projects/p1').update({ name: 'X' })));
 await check('član označava svoj dio', () =>
   assertSucceeds(C.doc('spaces/g1/tasks/t1').update({ 'parts.c': { done: true }, status: 'inProgress', updatedAt: ts })));
 await check('član ne može označiti tuđi dio', () =>
@@ -70,7 +109,7 @@ await check('učesnik ne mijenja naslov tuđeg zadatka', () => assertFails(C.doc
 await check('zadnji dio zatvara zadatak, brojač raste', async () => {
   const b = B.batch();
   b.update(B.doc('spaces/g1/tasks/t1'), { 'parts.b': { done: true }, status: 'done', completedAt: ts, completedBy: 'b', updatedAt: ts });
-  b.update(B.doc('spaces/g1/projects/p1'), { doneCount: FV.increment(1) });
+  b.update(B.doc('spaces/g1'), { doneCount: FV.increment(1) });
   await assertSucceeds(b.commit());
 });
 await check('planiranje sprinta (bilo koji član)', async () => {
@@ -83,8 +122,11 @@ await check('chat: poruka u svoje ime', () =>
   assertSucceeds(B.collection('spaces/g1/messages').add({ authorId: 'b', authorName: 'Belma', text: 'Zdravo', mentions: ['c'], createdAt: ts })));
 await check('chat: poruka u tuđe ime ne prolazi', () =>
   assertFails(B.collection('spaces/g1/messages').add({ authorId: 'c', text: 'Lažno', createdAt: ts })));
-await check('chat projekta', () =>
-  assertSucceeds(C.collection('spaces/g1/projects/p1/messages').add({ authorId: 'c', authorName: 'Emir', text: 'OK', createdAt: ts })));
+await check('stari projekat unutar grupe: član čita, ne mijenja', async () => {
+  await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc('spaces/g1/projects/old').set({ name: 'Audit' }));
+  await assertSucceeds(B.doc('spaces/g1/projects/old').get());
+  await assertFails(B.doc('spaces/g1/projects/old').update({ name: 'X' }));
+});
 await check('ne-član ne čita chat', () => assertFails(X.collection('spaces/g1/messages').get()));
 await check('cilj i ključni koraci', async () => {
   await assertSucceeds(B.doc('spaces/g1/goals/g').set({ title: 'Cilj', createdBy: 'b', milestones: [] }));
@@ -107,9 +149,15 @@ await check('reakcije na poruku, ali ne i izmjena teksta', async () => {
 });
 await check('odgovor na poruku', () =>
   assertSucceeds(C.collection('spaces/g1/messages').add({ authorId: 'c', authorName: 'Emir', text: 'Može', createdAt: ts, replyTo: { id: 'm', author: 'Belma', text: 'Zdravo' } })));
-await check('upravitelj direktno dodaje kontakt u grupu', async () => {
+await check('upravitelj direktno dodaje kontakt u projekat', async () => {
   await assertSucceeds(A.doc('spaces/g1').update({ memberIds: FV.arrayUnion('d'), 'roles.d': 'member', 'memberNames.d': 'Dino' }));
   await assertFails(C.doc('spaces/g1').update({ memberIds: FV.arrayUnion('e'), 'roles.e': 'member', 'memberNames.e': 'Edin' }));
+});
+await check('član kojem zadatak nije dodijeljen ne mijenja opis', () =>
+  assertFails(as('d').doc('spaces/g1/tasks/t1').update({ description: 'Tuđe', updatedAt: ts })));
+await check('stil oznaka samo u svom profilu', async () => {
+  await assertSucceeds(A.doc('users/a').set({ tagStyles: { posao: { color: 1, emoji: '💼' } } }, { merge: true }));
+  await assertFails(B.doc('users/a').set({ tagStyles: { x: { color: 1 } } }, { merge: true }));
 });
 await check('plan dana i šabloni samo za sebe', async () => {
   await assertSucceeds(A.doc('users/a').set({ myDay: { date: '20261228', tasks: ['g1/t1'] } }, { merge: true }));

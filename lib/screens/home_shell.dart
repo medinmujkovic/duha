@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../models/space.dart';
+import '../models/activity.dart';
+import '../models/project.dart';
 import '../services/app_data.dart';
+import '../services/home_widget_sync.dart';
 import '../services/notification_service.dart';
 import '../services/settings_controller.dart';
 import '../ui/helpers.dart';
@@ -18,7 +21,7 @@ import 'habits_screen.dart';
 import 'projects_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
-import 'space_screen.dart';
+import 'project_screen.dart';
 import 'task_detail_screen.dart';
 import 'task_editor_screen.dart';
 import 'today_screen.dart';
@@ -50,7 +53,8 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   late final AppData _data;
   late final SettingsController _settings;
-  StreamSubscription<(Space, Activity)>? _eventSub;
+  StreamSubscription<(Project, Activity)>? _eventSub;
+  StreamSubscription<Uri?>? _widgetSub;
   Timer? _syncTimer;
 
   @override
@@ -61,6 +65,7 @@ class _HomeShellState extends State<HomeShell> {
     _data.addListener(_scheduleSync);
     _settings.addListener(_scheduleSync);
     _eventSub = _data.events.listen(_onEvent);
+    _listenWidget();
     if (_settings.remindersEnabled) NotificationService.instance.requestPermission();
   }
 
@@ -69,6 +74,7 @@ class _HomeShellState extends State<HomeShell> {
     _data.removeListener(_scheduleSync);
     _settings.removeListener(_scheduleSync);
     _eventSub?.cancel();
+    _widgetSub?.cancel();
     _syncTimer?.cancel();
     super.dispose();
   }
@@ -78,8 +84,38 @@ class _HomeShellState extends State<HomeShell> {
     _syncTimer = Timer(const Duration(seconds: 2), _syncReminders);
   }
 
+  /// Dodir na widget početnog ekrana: "duha://add", "duha://task?key=..." ili "duha://today".
+  void _listenWidget() {
+    if (!HomeWidgetSync.supported) return;
+    HomeWidget.initiallyLaunchedFromHomeWidget().then(_onWidgetUri).catchError((Object _) {});
+    _widgetSub = HomeWidget.widgetClicked.listen(_onWidgetUri, onError: (Object _) {});
+  }
+
+  void _onWidgetUri(Uri? uri) {
+    if (uri == null || !mounted) return;
+    setState(() => _index = 0);
+    switch (uri.host) {
+      case 'add':
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) showQuickAdd(context);
+        });
+      case 'task':
+        final key = uri.queryParameters['key'] ?? '';
+        final slash = key.indexOf('/');
+        if (slash > 0) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => TaskDetailScreen(projectId: key.substring(0, slash), taskId: key.substring(slash + 1)),
+            ),
+          );
+        }
+    }
+  }
+
   void _syncReminders() {
-    if (!mounted || !NotificationService.instance.ready) return;
+    if (!mounted) return;
+    HomeWidgetSync.push(_data, _settings.lang);
+    if (!NotificationService.instance.ready) return;
     final lang = _settings.lang;
     NotificationService.instance.sync(
       tasks: _data.myTasks,
@@ -98,40 +134,44 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  void _onEvent((Space, Activity) e) {
+  void _onEvent((Project, Activity) e) {
     if (!mounted) return;
-    final (space, a) = e;
+    final (project, a) = e;
     showSnack(
       context,
-      '${space.name}: ${activityText(context, a)}',
+      '${project.name}: ${activityText(context, a)}',
       action: SnackBarAction(
-        label: context.tr('openSpace'),
+        label: context.tr('open'),
         onPressed: () {
           final taskId = a.taskId;
-          Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => taskId != null
-                ? TaskDetailScreen(spaceId: space.id, taskId: taskId)
-                : SpaceScreen(spaceId: space.id, initialTab: 'chat'),
-          ));
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => taskId != null
+                  ? TaskDetailScreen(projectId: project.id, taskId: taskId)
+                  : ProjectScreen(projectId: project.id, initialTab: 'chat'),
+            ),
+          );
         },
       ),
     );
   }
 
-  void _newTask() => Navigator.of(context).push(MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => TaskEditorScreen(spaceId: _data.personal?.id, initialDue: DateTime.now()),
-      ));
+  void _newTask() => Navigator.of(context).push(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => TaskEditorScreen(projectId: _data.inbox?.id, initialDue: DateTime.now()),
+    ),
+  );
 
   void _quickAdd() => showQuickAdd(context);
 
   /// Dugme "+" radi ono što odgovara otvorenom ekranu.
   (String, VoidCallback) _addAction(BuildContext context) => switch (_index) {
-        2 => (context.tr('newHabit'), () => showHabitEditor(context)),
-        3 => (context.tr('add'), () => ProjectsScreen.showAddSheet(context)),
-        4 => (context.tr('newGoal'), () => openGoalEditor(context)),
-        _ => (context.tr('newTask'), _quickAdd),
-      };
+    2 => (context.tr('newHabit'), () => showHabitEditor(context)),
+    3 => (context.tr('add'), () => ProjectsScreen.showAddSheet(context)),
+    4 => (context.tr('newGoal'), () => openGoalEditor(context)),
+    _ => (context.tr('newTask'), _quickAdd),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -166,65 +206,64 @@ class _HomeShellState extends State<HomeShell> {
         autofocus: true,
         child: rail
             ? Scaffold(
-                body: Row(children: [
-                  NavigationRail(
-                    extended: extended,
-                    selectedIndex: _index,
-                    onDestinationSelected: select,
-                    labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
-                    leading: Padding(
-                      padding: const EdgeInsets.only(top: 12, bottom: 12),
-                      child: Column(children: [
-                        _Logo(extended: extended),
-                        const SizedBox(height: 20),
-                        extended
-                            ? FloatingActionButton.extended(
-                                heroTag: 'fab',
-                                onPressed: onAdd,
-                                shape: const StadiumBorder(),
-                                icon: const Icon(Icons.add_rounded),
-                                label: Text(addLabel),
-                              )
-                            : FloatingActionButton(
-                                heroTag: 'fab',
-                                tooltip: addLabel,
-                                onPressed: onAdd,
-                                child: const Icon(Icons.add_rounded),
-                              ),
-                      ]),
+                body: Row(
+                  children: [
+                    NavigationRail(
+                      extended: extended,
+                      selectedIndex: _index,
+                      onDestinationSelected: select,
+                      labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+                      leading: Padding(
+                        padding: const EdgeInsets.only(top: 12, bottom: 12),
+                        child: Column(
+                          children: [
+                            _Logo(extended: extended),
+                            const SizedBox(height: 20),
+                            extended
+                                ? FloatingActionButton.extended(
+                                    heroTag: 'fab',
+                                    onPressed: onAdd,
+                                    shape: const StadiumBorder(),
+                                    icon: const Icon(Icons.add_rounded),
+                                    label: Text(addLabel),
+                                  )
+                                : FloatingActionButton(
+                                    heroTag: 'fab',
+                                    tooltip: addLabel,
+                                    onPressed: onAdd,
+                                    child: const Icon(Icons.add_rounded),
+                                  ),
+                          ],
+                        ),
+                      ),
+                      trailing: Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(padding: const EdgeInsets.only(bottom: 16), child: ProfileButton()),
+                        ),
+                      ),
+                      destinations: [
+                        for (final d in _dests)
+                          NavigationRailDestination(
+                            icon: Icon(d.icon),
+                            selectedIcon: Icon(d.selected),
+                            label: Text(context.tr(d.key)),
+                          ),
+                      ],
                     ),
-                    trailing: Expanded(
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(padding: const EdgeInsets.only(bottom: 16), child: ProfileButton()),
+                    VerticalDivider(width: 1, color: Theme.of(context).colorScheme.outlineVariant),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1000), child: body),
                       ),
                     ),
-                    destinations: [
-                      for (final d in _dests)
-                        NavigationRailDestination(
-                          icon: Icon(d.icon),
-                          selectedIcon: Icon(d.selected),
-                          label: Text(context.tr(d.key)),
-                        ),
-                    ],
-                  ),
-                  VerticalDivider(width: 1, color: Theme.of(context).colorScheme.outlineVariant),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1000), child: body),
-                    ),
-                  ),
-                ]),
+                  ],
+                ),
               )
             : Scaffold(
                 extendBody: true,
                 body: body,
-                bottomNavigationBar: _Dock(
-                  index: _index,
-                  onSelect: select,
-                  addLabel: addLabel,
-                  onAdd: onAdd,
-                ),
+                bottomNavigationBar: _Dock(index: _index, onSelect: select, addLabel: addLabel, onAdd: onAdd),
               ),
       ),
     );
@@ -244,8 +283,11 @@ class _PageSwitcher extends StatefulWidget {
 }
 
 class _PageSwitcherState extends State<_PageSwitcher> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 300), value: 1);
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    value: 1,
+  );
   int? _previous;
 
   @override
@@ -268,29 +310,41 @@ class _PageSwitcherState extends State<_PageSwitcher> with SingleTickerProviderS
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.of(context).disableAnimations;
-    final incoming = CurvedAnimation(parent: _c, curve: const Interval(0.3, 1, curve: Curves.easeOutCubic));
-    final outgoing = CurvedAnimation(parent: _c, curve: const Interval(0, 0.3, curve: Curves.easeIn));
-    return Stack(fit: StackFit.expand, children: [
-      for (var i = 0; i < widget.children.length; i++)
-        if (i == widget.index)
-          FadeTransition(
-            key: ValueKey('p$i'),
-            opacity: reduce ? kAlwaysCompleteAnimation : incoming,
-            child: ScaleTransition(
-              scale: reduce ? kAlwaysCompleteAnimation : Tween(begin: 0.97, end: 1.0).animate(incoming),
-              child: widget.children[i],
+    final incoming = CurvedAnimation(
+      parent: _c,
+      curve: const Interval(0.3, 1, curve: Curves.easeOutCubic),
+    );
+    final outgoing = CurvedAnimation(
+      parent: _c,
+      curve: const Interval(0, 0.3, curve: Curves.easeIn),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (var i = 0; i < widget.children.length; i++)
+          if (i == widget.index)
+            FadeTransition(
+              key: ValueKey('p$i'),
+              opacity: reduce ? kAlwaysCompleteAnimation : incoming,
+              child: ScaleTransition(
+                scale: reduce ? kAlwaysCompleteAnimation : Tween(begin: 0.97, end: 1.0).animate(incoming),
+                child: widget.children[i],
+              ),
+            )
+          else if (i == _previous && !reduce)
+            IgnorePointer(
+              key: ValueKey('p$i'),
+              child: ExcludeSemantics(
+                child: FadeTransition(opacity: ReverseAnimation(outgoing), child: widget.children[i]),
+              ),
+            )
+          else
+            Offstage(
+              key: ValueKey('p$i'),
+              child: TickerMode(enabled: false, child: widget.children[i]),
             ),
-          )
-        else if (i == _previous && !reduce)
-          IgnorePointer(
-            key: ValueKey('p$i'),
-            child: ExcludeSemantics(
-              child: FadeTransition(opacity: ReverseAnimation(outgoing), child: widget.children[i]),
-            ),
-          )
-        else
-          Offstage(key: ValueKey('p$i'), child: TickerMode(enabled: false, child: widget.children[i])),
-    ]);
+      ],
+    );
   }
 }
 
@@ -316,87 +370,95 @@ class _Dock extends StatelessWidget {
         minimum: const EdgeInsets.only(bottom: 10),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-          child: Row(children: [
-            Expanded(
-              child: Container(
-                height: 68,
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(34),
-                  border: Border.all(color: cs.outlineVariant.withValues(alpha: dark ? 0.9 : 0.6)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: hero.first.withValues(alpha: dark ? 0.35 : 0.14),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
+          child: Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(34),
+                    border: Border.all(color: cs.outlineVariant.withValues(alpha: dark ? 0.9 : 0.6)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: hero.first.withValues(alpha: dark ? 0.35 : 0.14),
+                        blurRadius: 28,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      final w = c.maxWidth / _dests.length;
+                      return Stack(
+                        children: [
+                          // Indikator klizi do izabrane stavke.
+                          AnimatedPositioned(
+                            duration: const Duration(milliseconds: 320),
+                            curve: Curves.easeOutBack,
+                            left: w * index + (w - 52) / 2,
+                            top: 2,
+                            width: 52,
+                            height: 30,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: cs.primaryContainer,
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              for (var i = 0; i < _dests.length; i++)
+                                SizedBox(
+                                  width: w,
+                                  child: _DockItem(dest: _dests[i], selected: i == index, onTap: () => onSelect(i)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                child: LayoutBuilder(builder: (context, c) {
-                  final w = c.maxWidth / _dests.length;
-                  return Stack(children: [
-                    // Indikator klizi do izabrane stavke.
-                    AnimatedPositioned(
-                      duration: const Duration(milliseconds: 320),
-                      curve: Curves.easeOutBack,
-                      left: w * index + (w - 52) / 2,
-                      top: 2,
-                      width: 52,
-                      height: 30,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer,
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                      ),
-                    ),
-                    Row(children: [
-                      for (var i = 0; i < _dests.length; i++)
-                        SizedBox(
-                          width: w,
-                          child: _DockItem(dest: _dests[i], selected: i == index, onTap: () => onSelect(i)),
-                        ),
-                    ]),
-                  ]);
-                }),
               ),
-            ),
-            const SizedBox(width: 10),
-            Tooltip(
-              message: addLabel,
-              child: Semantics(
-                button: true,
-                label: addLabel,
-                child: Material(
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: Ink(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: hero,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+              const SizedBox(width: 10),
+              Tooltip(
+                message: addLabel,
+                child: Semantics(
+                  button: true,
+                  label: addLabel,
+                  child: Material(
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: Ink(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: hero, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                        boxShadow: [
+                          BoxShadow(
+                            color: hero.last.withValues(alpha: 0.45),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
                       ),
-                      boxShadow: [
-                        BoxShadow(color: hero.last.withValues(alpha: 0.45), blurRadius: 20, offset: const Offset(0, 8)),
-                      ],
-                    ),
-                    child: InkWell(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onAdd();
-                      },
-                      child: const Icon(Icons.add_rounded, size: 32, color: Colors.white),
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          onAdd();
+                        },
+                        child: const Icon(Icons.add_rounded, size: 32, color: Colors.white),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
@@ -423,28 +485,31 @@ class _DockItem extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          SizedBox(
-            height: 30,
-            child: AnimatedScale(
-              scale: selected ? 1.08 : 1,
-              duration: const Duration(milliseconds: 220),
-              child: Icon(selected ? dest.selected : dest.icon, size: 23, color: color),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              height: 30,
+              child: AnimatedScale(
+                scale: selected ? 1.08 : 1,
+                duration: const Duration(milliseconds: 220),
+                child: Icon(selected ? dest.selected : dest.icon, size: 23, color: color),
+              ),
             ),
-          ),
-          const SizedBox(height: 2),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: FitText(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 11,
-                    color: color,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  ),
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FitText(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 11,
+                  color: color,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -462,11 +527,13 @@ class _Logo extends StatelessWidget {
       child: Image.asset('assets/icon/icon.png', width: 40, height: 40),
     );
     if (!extended) return mark;
-    return Row(children: [
-      mark,
-      const SizedBox(width: 12),
-      Text('Duha', style: Theme.of(context).textTheme.titleLarge),
-    ]);
+    return Row(
+      children: [
+        mark,
+        const SizedBox(width: 12),
+        Text('Duha', style: Theme.of(context).textTheme.titleLarge),
+      ],
+    );
   }
 }
 
@@ -481,10 +548,10 @@ class SearchButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: context.tr('search'),
-        onPressed: () => open(context),
-        icon: Icon(Icons.search_rounded, color: color),
-      );
+    tooltip: context.tr('search'),
+    onPressed: () => open(context),
+    icon: Icon(Icons.search_rounded, color: color),
+  );
 }
 
 /// Avatar korisnika; otvara postavke.
@@ -496,8 +563,7 @@ class ProfileButton extends StatelessWidget {
     final data = context.watch<AppData>();
     return IconButton(
       tooltip: context.tr('settings'),
-      onPressed: () =>
-          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
       icon: MemberAvatar(name: data.displayName, radius: 16),
     );
   }

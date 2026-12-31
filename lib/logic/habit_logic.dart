@@ -36,8 +36,11 @@ class HabitLogic {
   static int bestStreak(Habit h, DateTime now) {
     if (h.log.isEmpty || h.days.isEmpty) return 0;
     final first = (h.log.toList()..sort()).first;
-    var d = DateTime(int.parse(first.substring(0, 4)), int.parse(first.substring(4, 6)),
-        int.parse(first.substring(6, 8)));
+    var d = DateTime(
+      int.parse(first.substring(0, 4)),
+      int.parse(first.substring(4, 6)),
+      int.parse(first.substring(6, 8)),
+    );
     final end = dayOf(now);
     var best = 0, cur = 0;
     while (!d.isAfter(end)) {

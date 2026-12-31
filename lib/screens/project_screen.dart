@@ -1,178 +1,421 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../models/activity.dart';
+import '../models/project.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
+import '../ui/app_icons.dart';
 import '../ui/chat_view.dart';
 import '../ui/helpers.dart';
 import '../ui/kanban_board.dart';
+import '../ui/project_task_list.dart';
 import '../ui/quick_add.dart';
-import '../ui/task_tile.dart';
+import 'project_fields_screen.dart';
 import 'projects_screen.dart';
+import 'sprint_screen.dart';
 import 'templates_screen.dart';
 
+/// Jedan projekat (ili Inbox): zadaci po sekcijama, ploča, sprintovi, a kod
+/// podijeljenog projekta i chat, aktivnost i članovi.
 class ProjectScreen extends StatefulWidget {
-  const ProjectScreen({super.key, required this.spaceId, required this.projectId});
+  const ProjectScreen({super.key, required this.projectId, this.initialTab});
 
-  final String spaceId;
   final String projectId;
+
+  /// 'tasks', 'sprints', 'chat', 'activity' ili 'members'.
+  final String? initialTab;
 
   @override
   State<ProjectScreen> createState() => _ProjectScreenState();
 }
 
 class _ProjectScreenState extends State<ProjectScreen> {
-  late final Stream<List<TaskItem>> _tasks =
-      context.read<AppData>().repo.streamProjectTasks(widget.spaceId, widget.projectId);
   bool _board = false;
-  bool _showDone = true;
+  bool _showDone = false;
+  TaskGrouping _grouping = TaskGrouping.section;
+  late final Stream<List<TaskItem>> _doneStream = context.read<AppData>().repo.streamRecentDone(widget.projectId);
+
+  Future<void> _invite(Project p) async {
+    final data = context.read<AppData>();
+    var code = p.inviteCode;
+    if (code == null) {
+      try {
+        code = await data.repo.regenerateInviteCode(p, data.uid);
+      } catch (e) {
+        if (mounted) showSnack(context, friendlyError(context.lang, e));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final shown = code;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('inviteCode')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(
+              shown,
+              style: Theme.of(ctx).textTheme.displaySmall?.copyWith(letterSpacing: 8, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            Text(ctx.tr('inviteText', {'name': p.name, 'code': shown}), textAlign: TextAlign.center),
+          ],
+        ),
+        actions: [
+          if (p.canManage(data.uid))
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                fire(context, () => data.repo.regenerateInviteCode(p, data.uid));
+              },
+              child: Text(ctx.tr('newCode')),
+            ),
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: ctx.tr('inviteText', {'name': p.name, 'code': shown})));
+              Navigator.pop(ctx);
+              showSnack(context, context.tr('copied'));
+            },
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: Text(ctx.tr('copy')),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              shareInvite(context, p, shown);
+            },
+            icon: const Icon(Icons.share_rounded, size: 18),
+            label: Text(ctx.tr('share')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _edit(Project p) async {
+    final r = await showProjectEditor(context, project: p);
+    if (r == null || !mounted) return;
+    fire(context, () => context.read<AppData>().repo.updateProject(p.id, name: r.name, emoji: r.emoji, color: r.color));
+  }
+
+  Future<void> _leave(Project p) async {
+    final data = context.read<AppData>();
+    if (p.ownerId == data.uid) {
+      showSnack(context, context.tr('ownerCannotLeave'));
+      return;
+    }
+    final ok = await confirm(
+      context,
+      context.tr('leaveConfirm', {'name': p.name}),
+      okLabel: context.tr('leaveProject'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    Navigator.of(context).pop();
+    await data.repo.leaveProject(p, data.uid, data.displayName);
+  }
+
+  Future<void> _delete(Project p) async {
+    final ok = await confirm(
+      context,
+      context.tr('deleteProjectConfirm', {'name': p.name}),
+      okLabel: context.tr('delete'),
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    final repo = context.read<AppData>().repo;
+    final messenger = ScaffoldMessenger.of(context);
+    final lang = context.lang;
+    Navigator.of(context).pop();
+    try {
+      await repo.deleteProject(p);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(friendlyError(lang, e))));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppData>();
-    final space = data.spaceById(widget.spaceId);
-    final project = data.projectById(widget.spaceId, widget.projectId);
-    if (space == null || project == null) {
-      return Scaffold(appBar: AppBar(), body: EmptyState(icon: Icons.search_off_rounded, text: context.tr('notFound')));
+    final p = data.projectById(widget.projectId);
+    if (p == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: EmptyState(icon: Icons.lock_outline_rounded, text: context.tr('notFound')),
+      );
     }
-    final tt = Theme.of(context).textTheme;
-    final color = Color(project.colorValue);
-    final canEdit = space.isPersonal || project.createdBy == data.uid || space.canManage(data.uid);
+    final manager = p.canManage(data.uid);
+    final tabs = <(String, String, IconData)>[
+      ('tasks', context.tr('tasks'), Icons.checklist_rounded),
+      ('sprints', context.tr('sprints'), AppIcons.sprint),
+      if (p.isShared) ('chat', context.tr('chat'), AppIcons.chat),
+      if (p.isShared) ('activity', context.tr('activity'), AppIcons.activity),
+      if (p.isShared) ('members', context.tr('members'), AppIcons.members),
+    ];
+    final initial = tabs.indexWhere((t) => t.$1 == widget.initialTab);
+    final color = Color(p.colorValue);
+    final cs = Theme.of(context).colorScheme;
 
-    final tasksView = StreamBuilder<List<TaskItem>>(
-      stream: _tasks,
-      builder: (context, snap) {
-        final all = snap.data ?? const <TaskItem>[];
-        final open = all.where((t) => !t.isDone).toList();
-        final done = all.where((t) => t.isDone).toList()
-          ..sort((a, b) => (b.completedAt ?? DateTime(0)).compareTo(a.completedAt ?? DateTime(0)));
-        final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          AppCard(
-            color: color.withValues(alpha: 0.08),
-            margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Row(children: [
-              ProgressRing(
-                value: project.progress,
-                size: 60,
-                color: color,
-                child: Text('${(project.progress * 100).round()}%',
-                    style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
-              ),
-              const SizedBox(width: 14),
+    return DefaultTabController(
+      key: ValueKey('tabs-${tabs.length}'),
+      length: tabs.length,
+      initialIndex: initial < 0 ? 0 : initial,
+      child: Scaffold(
+        appBar: AppBar(
+          // Boja projekta u zaglavlju: uvijek se vidi u kojem ste projektu.
+          backgroundColor: Color.alphaBlend(color.withValues(alpha: 0.14), cs.surface),
+          titleSpacing: 4,
+          title: Row(
+            children: [
+              ProjectBadge(project: p, size: 34),
+              const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(space.name, style: tt.labelMedium?.copyWith(color: color)),
-                  Text(context.tr('tasksCount', {'done': '${project.doneCount}', 'total': '${project.taskCount}'}),
-                      style: tt.titleMedium),
-                  if (project.description.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(project.description, style: tt.bodySmall),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(projectName(context, p), maxLines: 2, overflow: TextOverflow.visible),
+                    Text(
+                      p.isInbox
+                          ? context.tr('inboxHint')
+                          : p.isShared
+                          ? context.tr('membersCount', {'n': '${p.memberIds.length}'})
+                          : context.tr('personalProject'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                   ],
-                ]),
+                ),
               ),
-            ]),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Wrap(spacing: 8, children: [
+          actions: [
+            if (!p.isInbox && manager)
+              IconButton(tooltip: context.tr('invite'), icon: const Icon(AppIcons.invite), onPressed: () => _invite(p)),
+            PopupMenuButton<String>(
+              tooltip: context.tr('more'),
+              onSelected: (v) => switch (v) {
+                'edit' => _edit(p),
+                'fields' => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => ProjectFieldsScreen(projectId: p.id))),
+                'template' => saveProjectAsTemplate(context, p),
+                'leave' => _leave(p),
+                _ => _delete(p),
+              },
+              itemBuilder: (ctx) => [
+                if (manager && !p.isInbox) PopupMenuItem(value: 'edit', child: Text(ctx.tr('editProject'))),
+                if (manager) PopupMenuItem(value: 'fields', child: Text(ctx.tr('customFields'))),
+                if (!p.isInbox) PopupMenuItem(value: 'template', child: Text(ctx.tr('saveAsTemplate'))),
+                if (p.isShared && p.ownerId != data.uid)
+                  PopupMenuItem(value: 'leave', child: Text(ctx.tr('leaveProject'))),
+                if (!p.isInbox && p.ownerId == data.uid)
+                  PopupMenuItem(value: 'delete', child: Text(ctx.tr('deleteProject'))),
+              ],
+            ),
+          ],
+          bottom: tabs.length < 2
+              ? null
+              : TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  indicatorColor: color,
+                  tabs: [
+                    for (final t in tabs) Tab(icon: Icon(t.$3, size: 20), text: t.$2, iconMargin: EdgeInsets.zero),
+                  ],
+                ),
+        ),
+        floatingActionButton: Builder(
+          builder: (context) {
+            final tc = DefaultTabController.of(context);
+            return AnimatedBuilder(
+              animation: tc,
+              builder: (context, _) => AnimatedScale(
+                duration: const Duration(milliseconds: 200),
+                scale: tabs[tc.index].$1 == 'tasks' ? 1 : 0,
+                child: AddFab(
+                  heroTag: 'fab-project',
+                  tooltip: context.tr('newTask'),
+                  onPressed: tabs[tc.index].$1 == 'tasks' ? () => showQuickAdd(context, projectId: p.id) : null,
+                ),
+              ),
+            );
+          },
+        ),
+        body: TabBarView(
+          children: [
+            for (final t in tabs)
+              switch (t.$1) {
+                'tasks' => _tasksTab(context, p),
+                'sprints' => SprintsTab(project: p),
+                'chat' => ChatView(project: p),
+                'activity' => ActivityList(projectId: p.id),
+                _ => MembersList(project: p),
+              },
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tasksTab(BuildContext context, Project p) {
+    final data = context.watch<AppData>();
+    final open = data.openIn(p.id);
+    return StreamBuilder<List<TaskItem>>(
+      stream: _doneStream,
+      builder: (context, snap) {
+        final done = [...(snap.data ?? const <TaskItem>[])]
+          ..sort((a, b) => (b.completedAt ?? DateTime(0)).compareTo(a.completedAt ?? DateTime(0)));
+        final toolbar = SizedBox(
+          height: 58,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            children: [
               SegmentedButton<bool>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: false, icon: Icon(Icons.view_agenda_outlined, size: 18)),
-                  ButtonSegment(value: true, icon: Icon(Icons.view_kanban_outlined, size: 18)),
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.view_agenda_outlined, size: 18),
+                    tooltip: context.tr('listView'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.view_kanban_outlined, size: 18),
+                    tooltip: context.tr('boardView'),
+                  ),
                 ],
                 selected: {_board},
                 onSelectionChanged: (v) => setState(() => _board = v.first),
               ),
-              FilterChip(
-                label: Text(context.tr('showDone')),
-                selected: _showDone,
-                onSelected: (v) => setState(() => _showDone = v),
-              ),
-            ]),
+              if (!_board) ...[
+                const SizedBox(width: 8),
+                GroupingButton(
+                  value: _grouping,
+                  showAssignee: p.isShared,
+                  onChanged: (g) => setState(() => _grouping = g),
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  label: Text(context.tr('showDone')),
+                  selected: _showDone,
+                  onSelected: (v) => setState(() => _showDone = v),
+                ),
+              ],
+            ],
           ),
-        ]);
-        if (_board) {
-          return Column(children: [
-            header,
-            Expanded(child: KanbanBoard(space: space, open: open, done: done)),
-          ]);
-        }
-        return TaskSections(
-          space: space,
-          open: open,
-          done: _showDone ? done : const [],
-          showProject: false,
-          header: header,
+        );
+        return Column(
+          children: [
+            toolbar,
+            Expanded(
+              child: _board
+                  ? KanbanBoard(project: p, open: open)
+                  : ProjectTaskList(project: p, open: open, done: _showDone ? done : const [], grouping: _grouping),
+            ),
+          ],
         );
       },
     );
+  }
+}
 
-    final isGroup = !space.isPersonal;
-    return DefaultTabController(
-      length: isGroup ? 2 : 1,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(project.name),
-          actions: [
-            if (canEdit)
-              PopupMenuButton<String>(
-                onSelected: (v) async {
-                  if (v == 'template') {
-                    await saveProjectAsTemplate(context, space.id, project);
-                    return;
-                  }
-                  if (v == 'edit') {
-                    final r = await showProjectEditor(context, project: project);
-                    if (r != null && context.mounted) {
-                      fire(context, () => data.repo.updateProject(space.id, project.id,
-                          name: r.name, description: r.description, color: r.color));
-                    }
-                  } else {
-                    final ok = await confirm(context, context.tr('deleteProjectConfirm', {'name': project.name}),
-                        okLabel: context.tr('delete'), danger: true);
-                    if (!ok || !context.mounted) return;
-                    Navigator.pop(context);
-                    fire(context, () => data.repo.deleteProject(space.id, project.id));
-                  }
-                },
-                itemBuilder: (ctx) => [
-                  PopupMenuItem(value: 'edit', child: Text(ctx.tr('editProject'))),
-                  PopupMenuItem(value: 'template', child: Text(ctx.tr('saveAsTemplate'))),
-                  PopupMenuItem(value: 'delete', child: Text(ctx.tr('deleteProject'))),
-                ],
-              ),
-          ],
-          bottom: isGroup
-              ? TabBar(tabs: [Tab(child: FitText(context.tr('tasks'))), Tab(child: FitText(context.tr('chat')))])
-              : null,
-        ),
-        floatingActionButton: Builder(builder: (context) {
-          final tc = DefaultTabController.of(context);
-          return AnimatedBuilder(
-            animation: tc,
-            builder: (context, _) => AnimatedScale(
-              duration: const Duration(milliseconds: 200),
-              scale: tc.index == 0 ? 1 : 0,
-              child: FloatingActionButton(
-                heroTag: 'fab-project',
-                tooltip: context.tr('newTask'),
-                onPressed: tc.index == 0
-                    ? () => showQuickAdd(context, spaceId: space.id, projectId: project.id)
-                    : null,
-                child: const Icon(Icons.add_rounded),
-              ),
-            ),
-          );
-        }),
-        body: isGroup
-            ? TabBarView(children: [
-                tasksView,
-                ChatView(space: space, projectId: project.id, projectName: project.name),
-              ])
-            : tasksView,
-      ),
+class ActivityList extends StatefulWidget {
+  const ActivityList({super.key, required this.projectId});
+
+  final String projectId;
+
+  @override
+  State<ActivityList> createState() => _ActivityListState();
+}
+
+class _ActivityListState extends State<ActivityList> {
+  late final Stream<List<Activity>> _stream = context.read<AppData>().repo.streamActivity(widget.projectId);
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Activity>>(
+      stream: _stream,
+      builder: (context, snap) {
+        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final items = snap.data!;
+        if (items.isEmpty) return EmptyState(icon: AppIcons.activity, text: context.tr('activityEmpty'));
+        return ListView.builder(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 120),
+          itemCount: items.length,
+          itemBuilder: (context, i) {
+            final a = items[i];
+            final at = a.createdAt;
+            return ListTile(
+              leading: MemberAvatar(name: a.actorName, radius: 18),
+              title: Text(activityText(context, a)),
+              subtitle: at == null ? null : Text(formatDue(context, at, true)),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class MembersList extends StatelessWidget {
+  const MembersList({super.key, required this.project});
+
+  final Project project;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = context.read<AppData>();
+    final repo = data.repo;
+    final p = project;
+    final iAmOwner = p.ownerId == data.uid;
+    final iManage = p.canManage(data.uid);
+    final ids = [...p.memberIds]
+      ..sort((a, b) {
+        final ra = p.roleOf(a).index, rb = p.roleOf(b).index;
+        if (ra != rb) return ra.compareTo(rb);
+        return p.nameOf(a).toLowerCase().compareTo(p.nameOf(b).toLowerCase());
+      });
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 120),
+      children: [
+        for (final id in ids)
+          ListTile(
+            leading: MemberAvatar(name: p.nameOf(id), radius: 20),
+            title: Text(p.nameOf(id) + (id == data.uid ? ' (${context.tr('assignMe')})' : '')),
+            subtitle: Text(roleLabel(context, p.roleOf(id))),
+            trailing: (iManage && id != data.uid && p.roleOf(id) != MemberRole.owner)
+                ? PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      switch (v) {
+                        case 'admin':
+                          fire(context, () => repo.setRole(p.id, id, MemberRole.admin));
+                        case 'member':
+                          fire(context, () => repo.setRole(p.id, id, MemberRole.member));
+                        case 'owner':
+                          final ok = await confirm(context, context.tr('makeOwner'));
+                          if (ok && context.mounted) fire(context, () => repo.transferOwnership(p, id));
+                        case 'remove':
+                          fire(context, () => repo.removeMember(p.id, id));
+                      }
+                    },
+                    itemBuilder: (ctx) => [
+                      if (p.roleOf(id) == MemberRole.member)
+                        PopupMenuItem(value: 'admin', child: Text(ctx.tr('makeAdmin'))),
+                      if (p.roleOf(id) == MemberRole.admin)
+                        PopupMenuItem(value: 'member', child: Text(ctx.tr('makeMember'))),
+                      if (iAmOwner) PopupMenuItem(value: 'owner', child: Text(ctx.tr('makeOwner'))),
+                      PopupMenuItem(value: 'remove', child: Text(ctx.tr('removeMember'))),
+                    ],
+                  )
+                : null,
+          ),
+      ],
     );
   }
 }

@@ -39,12 +39,7 @@ void main() {
 
   test('greške prijave imaju jasnu poruku na oba jezika', () {
     for (final lang in ['bs', 'en']) {
-      for (final code in [
-        'email-already-in-use',
-        'weak-password',
-        'invalid-credential',
-        'app-not-authorized',
-      ]) {
+      for (final code in ['email-already-in-use', 'weak-password', 'invalid-credential', 'app-not-authorized']) {
         final msg = friendlyError(lang, FirebaseAuthException(code: code, message: 'raw'));
         expect(msg.contains('raw'), isFalse, reason: '$lang $code');
         expect(msg, isNotEmpty);

@@ -1,0 +1,17 @@
+# Sedmična provjera novih verzija paketa i GitHub Actions radnji.
+# Dependabot otvara pull request; ništa se ne mijenja bez vašeg pregleda.
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /rules_test
+    schedule:
+      interval: monthly

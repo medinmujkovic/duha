@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../logic/habit_logic.dart';
 import '../logic/task_logic.dart';
-import '../models/space.dart';
+import '../models/project.dart';
 import '../models/sprint.dart';
 import '../services/app_data.dart';
 import '../ui/confetti.dart';
@@ -22,15 +22,13 @@ class GoalsScreen extends StatelessWidget {
     final active = goals.where((g) => !g.achieved).toList();
     final achieved = goals.where((g) => g.achieved).toList();
     return Scaffold(
-      appBar: pageBar(context, context.tr('goals'), actions: [
-        const SearchButton(),
-        if (MediaQuery.sizeOf(context).width < 640) const ProfileButton(),
-      ]),
+      appBar: pageBar(
+        context,
+        context.tr('goals'),
+        actions: [const SearchButton(), if (MediaQuery.sizeOf(context).width < 640) const ProfileButton()],
+      ),
       body: goals.isEmpty
-          ? EmptyState(
-              icon: Icons.flag_rounded,
-              text: context.tr('goalsEmpty'),
-            )
+          ? EmptyState(icon: Icons.flag_rounded, text: context.tr('goalsEmpty'))
           : ListView(
               padding: const EdgeInsets.only(bottom: 120, top: 4),
               children: [
@@ -57,7 +55,7 @@ class _GoalCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final color = Color(goal.colorValue);
     final p = data.goalProgress(goal);
-    final space = data.spaceById(goal.spaceId);
+    final space = data.projectById(goal.projectId);
     final target = goal.targetDate;
     String? when;
     if (target != null) {
@@ -65,60 +63,75 @@ class _GoalCard extends StatelessWidget {
       when = days < 0 ? context.tr('overdueGoal') : context.tr('daysToGo', {'n': '$days'});
     }
     return AppCard(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => GoalDetailScreen(spaceId: goal.spaceId, goalId: goal.id))),
-      child: Row(children: [
-        ProgressRing(
-          value: p,
-          size: 62,
-          stroke: 7,
-          color: color,
-          child: goal.achieved
-              ? Icon(Icons.emoji_events_rounded, color: color)
-              : Text('${(p * 100).round()}%', style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => GoalDetailScreen(projectId: goal.projectId, goalId: goal.id),
         ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(goal.title, style: tt.titleMedium),
-            const SizedBox(height: 4),
-            Wrap(spacing: 10, children: [
-              if (space != null && !space.isPersonal)
-                Text(space.name, style: tt.bodySmall?.copyWith(color: color)),
-              if (when != null) Text(when, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              if (goal.milestones.isNotEmpty)
-                Text('${context.tr('milestones')} ${goal.milestones.where((m) => m.done).length}/${goal.milestones.length}',
-                    style: tt.bodySmall),
-            ]),
-          ]),
-        ),
-        const Icon(Icons.chevron_right_rounded),
-      ]),
+      ),
+      child: Row(
+        children: [
+          ProgressRing(
+            value: p,
+            size: 62,
+            stroke: 7,
+            color: color,
+            child: goal.achieved
+                ? Icon(Icons.emoji_events_rounded, color: color)
+                : Text('${(p * 100).round()}%', style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(goal.title, style: tt.titleMedium),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    if (space != null && !space.isInbox) Text(space.name, style: tt.bodySmall?.copyWith(color: color)),
+                    if (when != null) Text(when, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    if (goal.milestones.isNotEmpty)
+                      Text(
+                        '${context.tr('milestones')} ${goal.milestones.where((m) => m.done).length}/${goal.milestones.length}',
+                        style: tt.bodySmall,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
     );
   }
 }
 
 class GoalDetailScreen extends StatelessWidget {
-  const GoalDetailScreen({super.key, required this.spaceId, required this.goalId});
+  const GoalDetailScreen({super.key, required this.projectId, required this.goalId});
 
-  final String spaceId;
+  final String projectId;
   final String goalId;
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppData>();
     Goal? goal;
-    for (final g in data.goalsIn(spaceId)) {
+    for (final g in data.goalsIn(projectId)) {
       if (g.id == goalId) goal = g;
     }
     if (goal == null) {
-      return Scaffold(appBar: AppBar(), body: EmptyState(icon: Icons.search_off_rounded, text: context.tr('notFound')));
+      return Scaffold(
+        appBar: AppBar(),
+        body: EmptyState(icon: Icons.search_off_rounded, text: context.tr('notFound')),
+      );
     }
     final g = goal;
     final tt = Theme.of(context).textTheme;
     final color = Color(g.colorValue);
     final p = data.goalProgress(g);
-    final projects = data.projectMap;
+    final projects = {for (final p in data.projects) p.id: p};
     final habits = {for (final h in data.habits) h.id: h};
     final now = DateTime.now();
 
@@ -135,8 +148,12 @@ class GoalDetailScreen extends StatelessWidget {
             tooltip: context.tr('delete'),
             icon: const Icon(Icons.delete_outline_rounded),
             onPressed: () async {
-              final ok = await confirm(context, context.tr('deleteConfirm', {'title': g.title}),
-                  okLabel: context.tr('delete'), danger: true);
+              final ok = await confirm(
+                context,
+                context.tr('deleteConfirm', {'title': g.title}),
+                okLabel: context.tr('delete'),
+                danger: true,
+              );
               if (!ok || !context.mounted) return;
               Navigator.pop(context);
               fire(context, () => data.repo.deleteGoal(g));
@@ -155,10 +172,13 @@ class GoalDetailScreen extends StatelessWidget {
                 size: 150,
                 stroke: 12,
                 color: color,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('${(p * 100).round()}%', style: tt.displaySmall),
-                  if (g.targetDate != null) Text(formatDate(context, g.targetDate!), style: tt.bodySmall),
-                ]),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('${(p * 100).round()}%', style: tt.displaySmall),
+                    if (g.targetDate != null) Text(formatDate(context, g.targetDate!), style: tt.bodySmall),
+                  ],
+                ),
               ),
             ),
           ),
@@ -173,22 +193,25 @@ class GoalDetailScreen extends StatelessWidget {
           ),
           if (g.milestones.isEmpty && g.projectIds.isEmpty && g.habitIds.isEmpty)
             AppCard(
-              child: Row(children: [
-                Icon(Icons.lightbulb_outline_rounded, color: color),
-                const SizedBox(width: 12),
-                Expanded(child: Text(context.tr('goalNothingLinked'), style: tt.bodyMedium)),
-              ]),
+              child: Row(
+                children: [
+                  Icon(Icons.lightbulb_outline_rounded, color: color),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(context.tr('goalNothingLinked'), style: tt.bodyMedium)),
+                ],
+              ),
             ),
           if (g.milestones.isNotEmpty) ...[
-            SectionHeader(context.tr('milestones'),
-                count: g.milestones.length),
+            SectionHeader(context.tr('milestones'), count: g.milestones.length),
             for (var i = 0; i < g.milestones.length; i++)
               CheckboxListTile(
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 value: g.milestones[i].done,
-                title: Text(g.milestones[i].text,
-                    style: TextStyle(decoration: g.milestones[i].done ? TextDecoration.lineThrough : null)),
+                title: Text(
+                  g.milestones[i].text,
+                  style: TextStyle(decoration: g.milestones[i].done ? TextDecoration.lineThrough : null),
+                ),
                 onChanged: (v) {
                   final items = [...g.milestones];
                   items[i] = Milestone(text: items[i].text, done: v ?? false);
@@ -202,14 +225,21 @@ class GoalDetailScreen extends StatelessWidget {
             for (final id in g.projectIds)
               if (projects[id] != null)
                 AppCard(
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => ProjectScreen(spaceId: projects[id]!.spaceId, projectId: id))),
-                  child: Row(children: [
-                    ProgressRing(value: projects[id]!.progress, size: 36, stroke: 4, color: Color(projects[id]!.colorValue)),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(projects[id]!.name, style: tt.titleSmall)),
-                    Text('${(projects[id]!.progress * 100).round()}%'),
-                  ]),
+                  onTap: () =>
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProjectScreen(projectId: id))),
+                  child: Row(
+                    children: [
+                      ProgressRing(
+                        value: projects[id]!.progress,
+                        size: 36,
+                        stroke: 4,
+                        color: Color(projects[id]!.colorValue),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(projects[id]!.name, style: tt.titleSmall)),
+                      Text('${(projects[id]!.progress * 100).round()}%'),
+                    ],
+                  ),
                 ),
           ],
           if (g.habitIds.isNotEmpty) ...[
@@ -217,12 +247,14 @@ class GoalDetailScreen extends StatelessWidget {
             for (final id in g.habitIds)
               if (habits[id] != null)
                 AppCard(
-                  child: Row(children: [
-                    Text(habits[id]!.emoji, style: const TextStyle(fontSize: 22)),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(habits[id]!.name, style: tt.titleSmall)),
-                    Text('${(HabitLogic.rate(habits[id]!, now) * 100).round()}%'),
-                  ]),
+                  child: Row(
+                    children: [
+                      Text(habits[id]!.emoji, style: const TextStyle(fontSize: 22)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(habits[id]!.name, style: tt.titleSmall)),
+                      Text('${(HabitLogic.rate(habits[id]!, now) * 100).round()}%'),
+                    ],
+                  ),
                 ),
           ],
           Padding(
@@ -237,8 +269,11 @@ class GoalDetailScreen extends StatelessWidget {
                     onPressed: () async {
                       // Ručno označavanje preskače izračunati napredak, pa pitamo.
                       if (p < 1 &&
-                          !await confirm(context, context.tr('confirmAchieved', {'p': '${(p * 100).round()}'}),
-                              okLabel: context.tr('markAchieved'))) {
+                          !await confirm(
+                            context,
+                            context.tr('confirmAchieved', {'p': '${(p * 100).round()}'}),
+                            okLabel: context.tr('markAchieved'),
+                          )) {
                         return;
                       }
                       if (!context.mounted) return;
@@ -255,9 +290,8 @@ class GoalDetailScreen extends StatelessWidget {
   }
 }
 
-void openGoalEditor(BuildContext context, {Goal? goal}) => Navigator.of(context).push(
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => GoalEditorScreen(goal: goal)),
-    );
+void openGoalEditor(BuildContext context, {Goal? goal}) =>
+    Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => GoalEditorScreen(goal: goal)));
 
 class GoalEditorScreen extends StatefulWidget {
   const GoalEditorScreen({super.key, this.goal});
@@ -271,7 +305,7 @@ class GoalEditorScreen extends StatefulWidget {
 class _GoalEditorScreenState extends State<GoalEditorScreen> {
   late final TextEditingController _title = TextEditingController(text: widget.goal?.title ?? '');
   late final TextEditingController _desc = TextEditingController(text: widget.goal?.description ?? '');
-  late String? _spaceId = widget.goal?.spaceId ?? context.read<AppData>().personal?.id;
+  late String? _spaceId = widget.goal?.projectId ?? context.read<AppData>().inbox?.id;
   late DateTime? _target = widget.goal?.targetDate;
   late int _color = widget.goal?.colorValue ?? appPalette[3].toARGB32();
   late List<Milestone> _milestones = [...(widget.goal?.milestones ?? const [])];
@@ -289,15 +323,15 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
     final title = _title.text.trim();
     final data = context.read<AppData>();
     if (title.isEmpty || _spaceId == null) return;
-    final space = data.spaceById(_spaceId!);
+    final space = data.projectById(_spaceId!);
     final g = Goal(
       id: widget.goal?.id ?? '',
-      spaceId: _spaceId!,
+      projectId: _spaceId!,
       title: title,
       description: _desc.text.trim(),
       targetDate: _target,
-      projectIds: _projects.where((id) => data.projectById(_spaceId!, id) != null).toList(),
-      habitIds: (space?.isPersonal ?? false) ? _habits.toList() : const [],
+      projectIds: _projects.where((id) => data.projectById(id) != null).toList(),
+      habitIds: (space?.isInbox ?? false) ? _habits.toList() : const [],
       milestones: _milestones,
       colorValue: _color,
       achieved: widget.goal?.achieved ?? false,
@@ -311,8 +345,8 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
   Widget build(BuildContext context) {
     final data = context.watch<AppData>();
     final tt = Theme.of(context).textTheme;
-    final Space? space = _spaceId == null ? null : data.spaceById(_spaceId!);
-    final projects = space == null ? const <Project>[] : data.projectsIn(space.id);
+    final Project? space = _spaceId == null ? null : data.projectById(_spaceId!);
+    final projects = data.realProjects;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr(widget.goal == null ? 'newGoal' : 'editGoal')),
@@ -343,38 +377,47 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
           ),
           if (widget.goal == null) ...[
             SectionHeader(context.tr('space')),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final s in data.spaces)
-                ChoiceChip(
-                  label: Text(s.name),
-                  selected: _spaceId == s.id,
-                  onSelected: (_) => setState(() {
-                    _spaceId = s.id;
-                    _projects = {};
-                    _habits = {};
-                  }),
-                ),
-            ]),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final s in data.projects)
+                  ChoiceChip(
+                    avatar: s.emoji.isEmpty ? null : Text(s.emoji),
+                    label: Text(projectName(context, s)),
+                    selected: _spaceId == s.id,
+                    onSelected: (_) => setState(() {
+                      _spaceId = s.id;
+                      _projects = {};
+                      _habits = {};
+                    }),
+                  ),
+              ],
+            ),
           ],
           SectionHeader(context.tr('targetDate')),
-          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            ActionChip(
-              avatar: const Icon(Icons.event_rounded, size: 18),
-              label: Text(_target == null ? context.tr('noTargetDate') : formatDate(context, _target!)),
-              onPressed: () async {
-                final now = DateTime.now();
-                final d = await showDatePicker(
-                  context: context,
-                  initialDate: _target ?? DateTime(now.year, now.month + 3, now.day),
-                  firstDate: DateTime(now.year - 1),
-                  lastDate: DateTime(now.year + 20),
-                );
-                if (d != null) setState(() => _target = d);
-              },
-            ),
-            if (_target != null)
-              IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setState(() => _target = null)),
-          ]),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.event_rounded, size: 18),
+                label: Text(_target == null ? context.tr('noTargetDate') : formatDate(context, _target!)),
+                onPressed: () async {
+                  final now = DateTime.now();
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: _target ?? DateTime(now.year, now.month + 3, now.day),
+                    firstDate: DateTime(now.year - 1),
+                    lastDate: DateTime(now.year + 20),
+                  );
+                  if (d != null) setState(() => _target = d);
+                },
+              ),
+              if (_target != null)
+                IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setState(() => _target = null)),
+            ],
+          ),
           SectionHeader(context.tr('color')),
           ColorChoice(value: _color, onChanged: (v) => setState(() => _color = v)),
           SectionHeader(
@@ -399,26 +442,34 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
             ),
           if (projects.isNotEmpty) ...[
             SectionHeader(context.tr('linkedProjects')),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final p in projects)
-                FilterChip(
-                  avatar: CircleAvatar(backgroundColor: Color(p.colorValue), radius: 5),
-                  label: Text(p.name),
-                  selected: _projects.contains(p.id),
-                  onSelected: (s) => setState(() => s ? _projects.add(p.id) : _projects.remove(p.id)),
-                ),
-            ]),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final p in projects)
+                  FilterChip(
+                    avatar: CircleAvatar(backgroundColor: Color(p.colorValue), radius: 5),
+                    label: Text(p.name),
+                    selected: _projects.contains(p.id),
+                    onSelected: (s) => setState(() => s ? _projects.add(p.id) : _projects.remove(p.id)),
+                  ),
+              ],
+            ),
           ],
-          if ((space?.isPersonal ?? false) && data.habits.isNotEmpty) ...[
+          if ((space?.isInbox ?? false) && data.habits.isNotEmpty) ...[
             SectionHeader(context.tr('linkedHabits')),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final h in data.habits)
-                FilterChip(
-                  label: Text('${h.emoji} ${h.name}'),
-                  selected: _habits.contains(h.id),
-                  onSelected: (s) => setState(() => s ? _habits.add(h.id) : _habits.remove(h.id)),
-                ),
-            ]),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final h in data.habits)
+                  FilterChip(
+                    label: Text('${h.emoji} ${h.name}'),
+                    selected: _habits.contains(h.id),
+                    onSelected: (s) => setState(() => s ? _habits.add(h.id) : _habits.remove(h.id)),
+                  ),
+              ],
+            ),
           ],
         ],
       ),
