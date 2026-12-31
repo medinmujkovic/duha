@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../logic/habit_logic.dart';
+import '../logic/rewards.dart';
 import '../logic/task_logic.dart';
 import '../models/activity.dart';
 import '../models/habit.dart';

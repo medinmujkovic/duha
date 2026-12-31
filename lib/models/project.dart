@@ -136,7 +136,8 @@ class Project {
       id: doc.id,
       name: (d['name'] ?? '').toString(),
       isInbox: d['type'] == 'personal',
-      emoji: (d['emoji'] ?? '').toString(),
+      // Inbox ima svoju ikonu, bez emojija.
+      emoji: d['type'] == 'personal' ? '' : (d['emoji'] ?? '').toString(),
       ownerId: (d['ownerId'] ?? '').toString(),
       memberIds: List<String>.from(d['memberIds'] ?? const []),
       roles: rawRoles.map(

@@ -16,7 +16,7 @@ extension ProjectsRepository on Repository {
     batch.set(_project(Repository.inboxId(uid)), {
       'name': inboxName,
       'type': 'personal',
-      'emoji': '📥',
+      'emoji': '',
       'ownerId': uid,
       'memberIds': [uid],
       'roles': {uid: 'owner'},
@@ -68,6 +68,8 @@ extension ProjectsRepository on Repository {
     int color = Project.defaultColor,
     List<String> sections = const [],
     List<TaskItem> tasks = const [],
+    bool wait = true,
+    void Function(List<TaskItem> created)? onTasks,
   }) async {
     final ref = _projects.doc();
     final code = Repository.newInviteCode();
@@ -90,15 +92,18 @@ extension ProjectsRepository on Repository {
       'createdAt': FieldValue.serverTimestamp(),
     });
     batch.set(_db.collection('inviteCodes').doc(code), {'spaceId': ref.id, 'createdBy': uid});
+    final created = <TaskItem>[];
     for (final t in tasks) {
       // Šablon navodi sekciju po nazivu; ovdje dobija pravi ID.
       final section = sectionIds[t.sectionId];
-      batch.set(
-        _sub(ref.id, 'tasks').doc(),
-        Repository._stamp(t.copyWith(sectionId: section, clearSection: section == null).toMap(), created: true),
-      );
+      final doc = _sub(ref.id, 'tasks').doc();
+      final item = t.copyWith(id: doc.id, projectId: ref.id, sectionId: section, clearSection: section == null);
+      created.add(item);
+      batch.set(doc, Repository._stamp(item.toMap(), created: true));
     }
-    await batch.commit();
+    onTasks?.call(created);
+    // Bez čekanja: projekat se odmah vidi, a greška servera ide u onWriteError.
+    wait ? await batch.commit() : _commitLater(batch);
     return ref.id;
   }
 
@@ -271,7 +276,6 @@ extension ProjectsRepository on Repository {
       ],
       'taskCount': tasks.docs.length,
       'doneCount': done,
-      if (p.isInbox && p.emoji.isEmpty) 'emoji': '📥',
     });
   }
 

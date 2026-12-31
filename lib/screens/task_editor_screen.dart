@@ -7,12 +7,11 @@ import '../models/sprint.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
 import '../ui/app_icons.dart';
-import '../ui/habit_widgets.dart';
 import '../ui/helpers.dart';
+import '../ui/schedule_sheet.dart';
 import 'project_fields_screen.dart';
 
 /// Ponuđeni podsjetnici (minuta prije roka).
-const reminderChoices = [0, 5, 15, 30, 60, 120, 1440, 2880];
 
 /// Ponuđene procjene trajanja (minuta).
 const estimateChoices = [15, 30, 45, 60, 90, 120, 180, 240, 480];
@@ -106,147 +105,28 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
 
   // ---------- Izbori ----------
 
-  Future<void> _pickDate({bool end = false}) async {
-    final now = DateTime.now();
-    final base = end ? (_end ?? _due ?? now) : (_due ?? now);
-    final d = await showDatePicker(
-      context: context,
-      initialDate: base,
-      firstDate: end && _due != null ? DateTime(_due!.year, _due!.month, _due!.day) : DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 5),
-    );
-    if (d == null) return;
+  Schedule get _schedule => Schedule(
+    due: _due,
+    hasTime: _hasTime,
+    end: _end,
+    recurrence: _recurrence,
+    every: _every,
+    repeatDays: _repeatDays,
+    reminders: _reminders,
+  );
+
+  Future<void> _pickSchedule() async {
+    final s = await showScheduleSheet(context, _schedule);
+    if (s == null || !mounted) return;
     setState(() {
-      if (end) {
-        final old = _end ?? _due;
-        _end = _hasTime && old != null
-            ? DateTime(d.year, d.month, d.day, old.hour, old.minute)
-            : DateTime(d.year, d.month, d.day);
-      } else {
-        final old = _due;
-        final next = _hasTime && old != null
-            ? DateTime(d.year, d.month, d.day, old.hour, old.minute)
-            : DateTime(d.year, d.month, d.day);
-        // Kraj se pomjera zajedno s početkom.
-        if (_end != null && old != null) _end = _end!.add(next.difference(old));
-        _due = next;
-      }
+      _due = s.due;
+      _hasTime = s.due != null && s.hasTime;
+      _end = s.due == null ? null : s.end;
+      _recurrence = s.due == null ? Recurrence.none : s.recurrence;
+      _every = s.every;
+      _repeatDays = s.repeatDays;
+      _reminders = s.due == null ? [] : [...s.reminders];
     });
-  }
-
-  Future<void> _pickTime({bool end = false}) async {
-    final base = (end ? (_end ?? _due) : _due) ?? DateTime.now();
-    final t = await showTimePicker(
-      context: context,
-      initialTime: (_hasTime || end) ? TimeOfDay.fromDateTime(base) : const TimeOfDay(hour: 9, minute: 0),
-    );
-    if (t == null) return;
-    setState(() {
-      final v = DateTime(base.year, base.month, base.day, t.hour, t.minute);
-      if (end) {
-        _end = v;
-      } else {
-        _due = v;
-        if (!_hasTime && _reminders.isEmpty) _reminders = [0];
-        _hasTime = true;
-      }
-      if (_end != null && _due != null && _end!.isBefore(_due!)) _end = _due!.add(const Duration(hours: 1));
-    });
-  }
-
-  Future<void> _pickRepeat() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          void set(VoidCallback f) {
-            setState(f);
-            setSheet(() {});
-          }
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(pagePadding, 0, pagePadding, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(ctx.tr('repeat'), style: Theme.of(ctx).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final r in Recurrence.values)
-                      ChoiceChip(
-                        label: Text(switch (r) {
-                          Recurrence.days => ctx.tr('repeatChooseDays'),
-                          Recurrence.interval => ctx.tr('repeatInterval'),
-                          _ => recurrenceLabel(ctx, r),
-                        }),
-                        selected: _recurrence == r,
-                        onSelected: (_) => set(() {
-                          _recurrence = r;
-                          if (r == Recurrence.days && _repeatDays.isEmpty) {
-                            _repeatDays = [(_due ?? DateTime.now()).weekday];
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-                if (_recurrence == Recurrence.days) ...[
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (var d = 1; d <= 7; d++)
-                        FilterChip(
-                          showCheckmark: false,
-                          label: Text(ctx.tr(weekdayKeys[d - 1])),
-                          selected: _repeatDays.contains(d),
-                          onSelected: (sel) => set(() {
-                            final next = {..._repeatDays};
-                            sel ? next.add(d) : next.remove(d);
-                            if (next.isNotEmpty) _repeatDays = next.toList()..sort();
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-                if (_recurrence == Recurrence.interval) ...[
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(child: Text(ctx.tr('repeatDaysCount'))),
-                      IconButton.filledTonal(
-                        onPressed: _every > 2 ? () => set(() => _every--) : null,
-                        icon: const Icon(Icons.remove_rounded),
-                      ),
-                      SizedBox(
-                        width: 44,
-                        child: Text('$_every', textAlign: TextAlign.center, style: Theme.of(ctx).textTheme.titleLarge),
-                      ),
-                      IconButton.filledTonal(
-                        onPressed: _every < 60 ? () => set(() => _every++) : null,
-                        icon: const Icon(Icons.add_rounded),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('done'))),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
   }
 
   Future<void> _pickMany<T>({
@@ -448,7 +328,7 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
     if (_editing) {
       fire(context, () => data.repo.updateTask(widget.task!, task));
     } else {
-      data.repo.createTask(task, data.displayName);
+      data.createTask(task);
     }
     Navigator.of(context).pop();
   }
@@ -576,79 +456,31 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
                 SectionHeader(context.tr('when')),
                 _Row(
                   icon: AppIcons.due,
-                  title: context.tr(_end == null ? 'dueDate' : 'start'),
-                  value: _due == null ? context.tr('noDueDate') : formatDue(context, _due!, _hasTime),
+                  title: context.tr('schedule'),
+                  value: _schedule.label(context),
                   color: _due == null ? null : cs.primary,
-                  onTap: _pickDate,
+                  onTap: _pickSchedule,
                   trailing: _due == null
                       ? null
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: context.tr('addTime'),
-                              icon: const Icon(AppIcons.time),
-                              onPressed: _pickTime,
-                            ),
-                            IconButton(
-                              tooltip: context.tr('clear'),
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () => setState(() {
-                                _due = null;
-                                _end = null;
-                                _hasTime = false;
-                                _reminders = [];
-                                _recurrence = Recurrence.none;
-                              }),
-                            ),
-                          ],
+                      : IconButton(
+                          tooltip: context.tr('clear'),
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(() {
+                            _due = null;
+                            _end = null;
+                            _hasTime = false;
+                            _reminders = [];
+                            _recurrence = Recurrence.none;
+                          }),
                         ),
                 ),
-                if (_due != null) ...[
-                  _Row(
-                    icon: AppIcons.duration,
-                    title: context.tr('end'),
-                    value: _end == null ? context.tr('noEnd') : formatDue(context, _end!, _hasTime),
-                    onTap: () => _hasTime ? _pickTime(end: true) : _pickDate(end: true),
-                    trailing: _end == null
-                        ? null
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: context.tr('dueDate'),
-                                icon: const Icon(AppIcons.due),
-                                onPressed: () => _pickDate(end: true),
-                              ),
-                              IconButton(
-                                tooltip: context.tr('clear'),
-                                icon: const Icon(Icons.close_rounded),
-                                onPressed: () => setState(() => _end = null),
-                              ),
-                            ],
-                          ),
-                  ),
-                  _Row(
-                    icon: AppIcons.repeat,
-                    title: context.tr('repeat'),
-                    value: recurrenceLabel(context, _recurrence, every: _every, days: _repeatDays),
-                    onTap: _pickRepeat,
-                  ),
+                if (_due != null && _reminders.isNotEmpty)
                   _Row(
                     icon: AppIcons.reminder,
                     title: context.tr('reminders'),
-                    value: _reminders.isEmpty
-                        ? context.tr('noReminders')
-                        : ([..._reminders]..sort()).map((r) => reminderLabel(context, r)).join(', '),
-                    onTap: () => _pickMany<int>(
-                      title: context.tr('reminders'),
-                      options: reminderChoices,
-                      selected: _reminders,
-                      label: (r) => reminderLabel(context, r),
-                      onChanged: (v) => _reminders = v.take(TaskItem.maxReminders).toList(),
-                    ),
+                    value: ([..._reminders]..sort()).map((r) => reminderLabel(context, r)).join(', '),
+                    onTap: _pickSchedule,
                   ),
-                ],
                 _Row(
                   icon: AppIcons.estimate,
                   title: context.tr('estimate'),

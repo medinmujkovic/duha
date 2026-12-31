@@ -98,4 +98,30 @@ void main() {
       expect(QuickAddParser.parse('čitanje svaki dan', mon).recurrence, Recurrence.daily);
     });
   });
+
+  group('prepoznati dijelovi', () {
+    final now = DateTime(2026, 6, 3, 10); // srijeda
+
+    test('pozicije prepoznatih dijelova odgovaraju unosu', () {
+      const input = 'sutra 9h prezentacija #posao !visok';
+      final r = QuickAddParser.parse(input, now);
+      expect(r.title, 'prezentacija');
+      final texts = [for (final s in r.spans) input.substring(s.start, s.end)];
+      expect(texts, ['sutra', '9h', '#posao', '!visok']);
+      expect(r.spans.map((s) => s.kind), [QuickToken.date, QuickToken.time, QuickToken.tag, QuickToken.priority]);
+    });
+
+    test('zanemareni dio ostaje u naslovu', () {
+      final r = QuickAddParser.parse('kupiti mlijeko sutra', now, ignore: {'sutra'});
+      expect(r.title, 'kupiti mlijeko sutra');
+      expect(r.due, isNull);
+      expect(r.spans, isEmpty);
+    });
+
+    test('neispravan datum se ne briše iz naslova', () {
+      final r = QuickAddParser.parse('soba 32.13.', now);
+      expect(r.due, isNull);
+      expect(r.title, 'soba 32.13.');
+    });
+  });
 }

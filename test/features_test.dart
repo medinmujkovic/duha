@@ -12,19 +12,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'helpers/harness.dart';
 
-Future<void> settle(WidgetTester t) async {
-  for (var i = 0; i < 6; i++) {
-    await t.pump(const Duration(milliseconds: 120));
-  }
-  await t.pumpAndSettle();
-}
-
-Future<void> tall(WidgetTester t) async {
-  t.view.physicalSize = const Size(420, 1400);
-  t.view.devicePixelRatio = 1;
-  addTearDown(t.view.reset);
-}
-
 void main() {
   setUpAll(() => initializeDateFormatting());
 
@@ -53,7 +40,7 @@ void main() {
     }
     await t.pumpWidget(h.app());
     await settle(t);
-    await t.tap(find.text('Isplaniraj'));
+    await t.tap(find.text('Isplanirajte dan'));
     await settle(t);
     await t.tap(find.widgetWithText(CheckboxListTile, 'Drugi'));
     await t.pump();
@@ -130,6 +117,7 @@ void main() {
   });
 
   testWidgets('poruka s dugmetom "Poništi" nestaje sama', (t) async {
+    await tall(t);
     final h = await Harness.create();
     h.repo.createTask(const TaskItem(id: '', projectId: 'p_a', title: 'Mlijeko', createdBy: 'a'), 'Amra');
     await t.pumpWidget(h.app());

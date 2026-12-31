@@ -63,13 +63,7 @@ class ProjectsScreen extends StatelessWidget {
     if (r == null || !context.mounted) return;
     final data = context.read<AppData>();
     try {
-      final id = await data.repo.createProject(
-        name: r.name,
-        emoji: r.emoji,
-        color: r.color,
-        uid: data.uid,
-        memberName: data.displayName,
-      );
+      final id = await data.createProject(name: r.name, emoji: r.emoji, color: r.color);
       if (!context.mounted) return;
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProjectScreen(projectId: id)));
     } catch (e) {
@@ -110,6 +104,7 @@ class ProjectsScreen extends StatelessWidget {
       appBar: pageBar(
         context,
         context.tr('projects'),
+        icon: Icons.folder_rounded,
         actions: [const SearchButton(), if (MediaQuery.sizeOf(context).width < 640) const ProfileButton()],
       ),
       body: !data.loaded

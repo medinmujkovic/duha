@@ -5,6 +5,19 @@ import '../l10n/strings.dart';
 import '../logic/habit_logic.dart';
 import '../models/habit.dart';
 
+/// Ikona kategorije navike.
+IconData habitCategoryIcon(HabitCategory c) => switch (c) {
+  HabitCategory.health => Icons.favorite_outline_rounded,
+  HabitCategory.fitness => Icons.fitness_center_rounded,
+  HabitCategory.mind => Icons.self_improvement_rounded,
+  HabitCategory.learning => Icons.menu_book_rounded,
+  HabitCategory.work => Icons.work_outline_rounded,
+  HabitCategory.home => Icons.home_outlined,
+  HabitCategory.social => Icons.people_outline_rounded,
+  HabitCategory.finance => Icons.savings_outlined,
+  HabitCategory.other => Icons.category_outlined,
+};
+
 const weekdayKeys = ['dayMon', 'dayTue', 'dayWed', 'dayThu', 'dayFri', 'daySat', 'daySun'];
 
 /// Kratki nazivi dana, npr. "pon, sri, pet".

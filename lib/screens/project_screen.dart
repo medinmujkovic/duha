@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -36,7 +38,25 @@ class _ProjectScreenState extends State<ProjectScreen> {
   bool _board = false;
   bool _showDone = false;
   TaskGrouping _grouping = TaskGrouping.section;
-  late final Stream<List<TaskItem>> _doneStream = context.read<AppData>().repo.streamRecentDone(widget.projectId);
+  // Završeni zadaci se čitaju tek kad server potvrdi projekat (novi projekat
+  // napravljen upravo sada), inače bi pravila odbila čitanje.
+  Stream<List<TaskItem>>? _doneStream;
+  bool _waited = false;
+  Timer? _wait;
+
+  @override
+  void initState() {
+    super.initState();
+    _wait = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _waited = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
 
   Future<void> _invite(Project p) async {
     final data = context.read<AppData>();
@@ -143,6 +163,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
   Widget build(BuildContext context) {
     final data = context.watch<AppData>();
     final p = data.projectById(widget.projectId);
+    if (p == null && !_waited) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (p != null && p.synced) _doneStream ??= data.repo.streamRecentDone(widget.projectId);
     if (p == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -274,24 +298,13 @@ class _ProjectScreenState extends State<ProjectScreen> {
           height: 58,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: pagePadding, vertical: 9),
             children: [
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(
-                    value: false,
-                    icon: const Icon(Icons.view_agenda_outlined, size: 18),
-                    tooltip: context.tr('listView'),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    icon: const Icon(Icons.view_kanban_outlined, size: 18),
-                    tooltip: context.tr('boardView'),
-                  ),
-                ],
-                selected: {_board},
-                onSelectionChanged: (v) => setState(() => _board = v.first),
+              IconSwitch(
+                value: _board,
+                onChanged: (v) => setState(() => _board = v),
+                off: (Icons.view_agenda_outlined, context.tr('listView')),
+                on: (Icons.view_kanban_outlined, context.tr('boardView')),
               ),
               if (!_board) ...[
                 const SizedBox(width: 8),

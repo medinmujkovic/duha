@@ -5,4 +5,9 @@
     <string name="widget_empty">Za danas nema zadataka.</string>
     <string name="widget_add">Dodaj zadatak</string>
     <string name="widget_check">Označi kao završeno</string>
+    <string name="widget_settings">Postavke widgeta</string>
+    <string name="widget_sample_1">Pripremiti prezentaciju</string>
+    <string name="widget_sample_2">Pozvati dobavljača</string>
+    <string name="widget_sample_3">Trčanje 5 km</string>
+    <string name="widget_sample_late">Kasni</string>
 </resources>

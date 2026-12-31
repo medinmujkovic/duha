@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/strings.dart';
+import '../logic/ics.dart';
 import '../logic/description_logic.dart';
 import '../logic/quick_add_parser.dart';
 import '../logic/task_logic.dart';
@@ -12,6 +17,7 @@ import '../models/task.dart';
 import '../services/app_data.dart';
 import '../ui/app_icons.dart';
 import '../ui/helpers.dart';
+import '../ui/schedule_sheet.dart';
 import '../ui/quick_add.dart';
 import '../ui/task_tile.dart';
 import 'focus_screen.dart';
@@ -174,10 +180,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 onSelected: (v) => switch (v) {
                   'move' => _move(t),
                   'subtask' => showQuickAdd(context, parent: t),
+                  'duplicate' => _duplicate(t),
+                  'export' => _exportOne(t),
                   _ => _delete(t),
                 },
                 itemBuilder: (ctx) => [
                   PopupMenuItem(value: 'subtask', child: Text(ctx.tr('addSubtask'))),
+                  PopupMenuItem(value: 'duplicate', child: Text(ctx.tr('duplicate'))),
+                  if (t.dueDate != null) PopupMenuItem(value: 'export', child: Text(ctx.tr('addToCalendar'))),
                   if (canEdit && t.parentId == null) PopupMenuItem(value: 'move', child: Text(ctx.tr('moveTo'))),
                   if (canEdit) PopupMenuItem(value: 'delete', child: Text(ctx.tr('delete'))),
                 ],
@@ -193,6 +203,68 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         );
       },
     );
+  }
+
+  /// Kopija zadatka (bez komentara, završetka i fokusa) u istom projektu.
+  void _duplicate(TaskItem t) {
+    final data = context.read<AppData>();
+    final copy = TaskItem(
+      id: '',
+      projectId: t.projectId,
+      sectionId: t.sectionId,
+      parentId: t.parentId,
+      title: context.tr('copyOf', {'title': t.title}),
+      description: DescriptionLogic.uncheckAll(t.description),
+      type: t.type,
+      assigneeIds: t.assigneeIds,
+      priority: t.priority,
+      dueDate: t.dueDate,
+      hasDueTime: t.hasDueTime,
+      endDate: t.endDate,
+      reminders: t.reminders,
+      estimateMinutes: t.estimateMinutes,
+      tags: t.tags,
+      links: t.links,
+      recurrence: t.recurrence,
+      repeatEvery: t.repeatEvery,
+      repeatDays: t.repeatDays,
+      custom: t.custom,
+      createdBy: data.uid,
+    );
+    final id = data.createTask(copy);
+    showSnack(context, context.tr('duplicated'));
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => TaskDetailScreen(projectId: t.projectId, taskId: id),
+      ),
+    );
+  }
+
+  /// Jedan zadatak u kalendar telefona ili računara (.ics).
+  Future<void> _exportOne(TaskItem t) async {
+    final data = context.read<AppData>();
+    final p = data.projectById(t.projectId);
+    final ics = Ics.build([t], projectNames: {if (p != null && !p.isInbox) p.id: p.name});
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(Uint8List.fromList(utf8.encode(ics)), mimeType: 'text/calendar', name: 'duha.ics')],
+          fileNameOverrides: const ['duha.ics'],
+          subject: t.title,
+        ),
+      );
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(context.lang, e));
+    }
+  }
+
+  Future<void> _schedule(TaskItem t) async {
+    final data = context.read<AppData>();
+    final s = await showScheduleSheet(context, Schedule.of(t));
+    if (s == null || !mounted) return;
+    final next = s.applyTo(t);
+    if (next == t) return;
+    fire(context, () => data.repo.updateTask(t, next));
   }
 
   Widget _pad(Widget child) => Padding(
@@ -223,8 +295,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
 
     final props = <Widget>[];
-    void prop(IconData icon, String text, {Color? color, Widget? leading}) => props.add(
-      PropertyChip(icon: icon, text: text, color: color, leading: leading, onTap: canEdit ? () => _edit(t) : null),
+    void prop(IconData icon, String text, {Color? color, Widget? leading, VoidCallback? onTap}) => props.add(
+      PropertyChip(
+        icon: icon,
+        text: text,
+        color: color,
+        leading: leading,
+        onTap: canEdit ? (onTap ?? () => _edit(t)) : null,
+      ),
     );
     if (due != null) {
       var text = formatDue(context, due, t.hasDueTime);
@@ -234,11 +312,16 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             ? '–${formatTime(context, end)}'
             : ' – ${formatDue(context, end, t.hasDueTime)}';
       }
-      prop(end == null ? AppIcons.due : AppIcons.duration, text, color: overdue ? cs.error : cs.primary);
+      prop(
+        end == null ? AppIcons.due : AppIcons.duration,
+        text,
+        color: overdue ? cs.error : cs.primary,
+        onTap: () => _schedule(t),
+      );
     }
-    if (t.recurrence != Recurrence.none) prop(AppIcons.repeat, taskRecurrence(context, t));
+    if (t.recurrence != Recurrence.none) prop(AppIcons.repeat, taskRecurrence(context, t), onTap: () => _schedule(t));
     for (final r in t.reminders) {
-      if (due != null) prop(AppIcons.reminder, reminderLabel(context, r));
+      if (due != null) prop(AppIcons.reminder, reminderLabel(context, r), onTap: () => _schedule(t));
     }
     prop(AppIcons.priority, priorityLabel(context, t.priority), color: priorityColor(t.priority, cs));
     if (t.estimateMinutes > 0) prop(AppIcons.estimate, estimateLabel(context, t.estimateMinutes));
@@ -325,32 +408,44 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         if (!t.isDone) ...[
           const SizedBox(height: 10),
           _pad(
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
               children: [
-                if (overdue)
-                  OutlinedButton.icon(
-                    onPressed: () => TaskTile.reschedule(
-                      context,
-                      t,
-                      TaskLogic.dayOf(now),
-                      context.tr('movedToday', {'task': t.title}),
-                    ),
-                    icon: const Icon(AppIcons.today),
-                    label: Text(context.tr('moveToToday')),
+                Expanded(
+                  child: _ActionTile(
+                    icon: overdue ? AppIcons.today : AppIcons.due,
+                    label: context.tr(overdue ? 'moveToToday' : 'schedule'),
+                    color: overdue ? cs.error : null,
+                    onTap: overdue
+                        ? () => TaskTile.reschedule(
+                            context,
+                            t,
+                            TaskLogic.dayOf(now),
+                            context.tr('movedToday', {'task': t.title}),
+                          )
+                        : (canEdit ? () => _schedule(t) : null),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => FocusScreen(task: t))),
-                  icon: const Icon(AppIcons.focus),
-                  label: Text(context.tr('focus')),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => fire(context, () => data.toggleMyDay(t)),
-                  icon: Icon(inPlan ? Icons.wb_sunny_rounded : AppIcons.plan),
-                  label: Text(context.tr(inPlan ? 'removeFromPlan' : 'addToPlan')),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ActionTile(
+                    icon: inPlan ? Icons.wb_sunny_rounded : AppIcons.plan,
+                    label: context.tr(inPlan ? 'inPlan' : 'addToPlanShort'),
+                    selected: inPlan,
+                    onTap: () {
+                      fire(context, () => data.toggleMyDay(t));
+                      showSnack(context, context.tr(inPlan ? 'removedFromPlan' : 'addedToPlan', {'task': t.title}));
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ActionTile(
+                    icon: AppIcons.focus,
+                    label: context.tr('focus'),
+                    onTap: () => Navigator.of(
+                      context,
+                    ).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => FocusScreen(task: t))),
+                  ),
                 ),
               ],
             ),
@@ -484,24 +579,30 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             return Column(
               children: [
                 for (final cm in list)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: pagePadding),
-                    leading: MemberAvatar(name: cm.authorName, radius: 16),
-                    title: Text(cm.authorName, style: tt.labelLarge),
-                    subtitle: Text(cm.text),
-                    trailing: cm.createdAt == null
-                        ? null
-                        : Text(formatDue(context, cm.createdAt!, true), style: tt.bodySmall),
-                    onLongPress: (cm.authorId == uid || canEdit)
-                        ? () async {
-                            final ok = await confirm(
-                              context,
-                              context.tr('deleteCommentConfirm'),
-                              okLabel: context.tr('delete'),
-                            );
-                            if (ok && context.mounted) fire(context, () => data.repo.deleteComment(t, cm.id));
-                          }
-                        : null,
+                  _CommentTile(
+                    comment: cm,
+                    mine: cm.authorId == uid,
+                    canDelete: cm.authorId == uid || canEdit,
+                    onEdit: () async {
+                      final text = await promptText(
+                        context,
+                        title: context.tr('editComment'),
+                        label: context.tr('comment'),
+                        initial: cm.text,
+                        multiline: true,
+                      );
+                      final clean = text?.trim() ?? '';
+                      if (clean.isEmpty || clean == cm.text || !context.mounted) return;
+                      fire(context, () => data.repo.editComment(t, cm.id, clean));
+                    },
+                    onDelete: () async {
+                      final ok = await confirm(
+                        context,
+                        context.tr('deleteCommentConfirm'),
+                        okLabel: context.tr('delete'),
+                      );
+                      if (ok && context.mounted) fire(context, () => data.repo.deleteComment(t, cm.id));
+                    },
                   ),
               ],
             );
@@ -557,33 +658,145 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Widget _commentInput(BuildContext context, TaskItem t) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _comment,
-                minLines: 1,
-                maxLines: 4,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  hintText: context.tr('writeComment'),
-                  hintMaxLines: 2,
-                  isDense: true,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+    final cs = Theme.of(context).colorScheme;
+    final data = context.read<AppData>();
+    return Material(
+      color: cs.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(pagePadding - 4, 8, 12, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: MemberAvatar(name: data.displayName, radius: 16),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _comment,
+                  minLines: 1,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    hintText: context.tr('writeComment'),
+                    filled: true,
+                    fillColor: cs.surfaceContainerHighest,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                  ),
                 ),
               ),
-            ),
-            IconButton.filled(
-              tooltip: context.tr('send'),
-              onPressed: () => _sendComment(t),
-              icon: const Icon(Icons.send),
-            ),
-          ],
+              const SizedBox(width: 6),
+              ListenableBuilder(
+                listenable: _comment,
+                builder: (context, _) => IconButton.filled(
+                  tooltip: context.tr('send'),
+                  onPressed: _comment.text.trim().isEmpty ? null : () => _sendComment(t),
+                  icon: const Icon(Icons.arrow_upward_rounded),
+                ),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Komentar s vidljivim menijem za ispravku i brisanje.
+class _CommentTile extends StatelessWidget {
+  const _CommentTile({
+    required this.comment,
+    required this.mine,
+    required this.canDelete,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Comment comment;
+  final bool mine;
+  final bool canDelete;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final cm = comment;
+    final meta = [
+      if (cm.createdAt != null) formatDue(context, cm.createdAt!, true),
+      if (cm.edited) context.tr('edited'),
+    ].join(', ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(pagePadding, 6, 4, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MemberAvatar(name: cm.authorName, radius: 16),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(
+                color: mine ? cs.primaryContainer.withValues(alpha: 0.55) : cs.surfaceContainerHigh,
+                borderRadius: const BorderRadius.only(
+                  topRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(18),
+                  bottomRight: Radius.circular(18),
+                  topLeft: Radius.circular(6),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(cm.authorName, style: tt.labelLarge),
+                      if (meta.isNotEmpty) Text(meta, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(cm.text, style: tt.bodyMedium),
+                ],
+              ),
+            ),
+          ),
+          if (mine || canDelete)
+            PopupMenuButton<String>(
+              tooltip: context.tr('more'),
+              icon: Icon(Icons.more_vert_rounded, color: cs.onSurfaceVariant),
+              onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
+              itemBuilder: (_) => [
+                if (mine)
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.edit_outlined),
+                      title: Text(context.tr('edit')),
+                    ),
+                  ),
+                if (canDelete)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline_rounded, color: cs.error),
+                      title: Text(context.tr('delete'), style: TextStyle(color: cs.error)),
+                    ),
+                  ),
+              ],
+            )
+          else
+            const SizedBox(width: 12),
+        ],
       ),
     );
   }
@@ -646,7 +859,7 @@ class DescriptionView extends StatelessWidget {
     final ok = await confirm(context, context.tr('toSubtaskConfirm', {'item': text}), okLabel: context.tr('toSubtask'));
     if (!ok || !context.mounted) return;
     final data = context.read<AppData>();
-    data.repo.createTask(
+    data.createTask(
       TaskItem(
         id: '',
         projectId: task.projectId,
@@ -656,7 +869,6 @@ class DescriptionView extends StatelessWidget {
         assigneeIds: task.assigneeIds.isEmpty ? [data.uid] : [...task.assigneeIds],
         createdBy: data.uid,
       ),
-      data.displayName,
     );
     fire(context, () => data.repo.setDescription(task, DescriptionLogic.removeLine(task.description, index)));
   }
@@ -717,6 +929,50 @@ class DescriptionView extends StatelessWidget {
             child: Text(context.tr('checkboxHint'), style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ),
       ],
+    );
+  }
+}
+
+/// Jednaka dugmad za glavne radnje zadatka, poravnata s marginama ekrana.
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({required this.icon, required this.label, this.onTap, this.color, this.selected = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = color ?? (selected ? cs.onPrimaryContainer : cs.onSurface);
+    return Material(
+      color: selected ? cs.primaryContainer : cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: onTap == null
+                    ? cs.onSurface.withValues(alpha: 0.38)
+                    : (color ?? (selected ? cs.primary : cs.onSurfaceVariant)),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(color: fg),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

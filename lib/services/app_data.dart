@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../logic/goal_logic.dart';
 import '../logic/habit_logic.dart';
+import '../logic/rewards.dart';
 import '../logic/task_logic.dart';
 import '../logic/task_tree.dart';
 import '../models/habit.dart';
@@ -12,6 +13,7 @@ import '../models/activity.dart';
 import '../models/project.dart';
 import '../models/sprint.dart';
 import '../models/task.dart';
+import 'premium.dart';
 import 'repository.dart';
 
 // Metode pristupa bazi su proširenja (extension) u dijelovima biblioteke
@@ -96,11 +98,70 @@ class AppData extends ChangeNotifier {
   // ---------- Zadaci ----------
 
   /// Stablo svih otvorenih zadataka (za podzadatke i putanju).
-  TaskTree get tree => _tree ??= TaskTree(_open.values.expand((l) => l));
+  TaskTree get tree => _tree ??= TaskTree(_allOpenUnsorted());
 
-  List<TaskItem> get allOpenTasks => _open.values.expand((l) => l).toList()..sort(TaskLogic.compare);
+  List<TaskItem> get allOpenTasks => _allOpenUnsorted()..sort(TaskLogic.compare);
 
-  List<TaskItem> openIn(String projectId) => [...(_open[projectId] ?? const <TaskItem>[])]..sort(TaskLogic.compare);
+  List<TaskItem> openIn(String projectId) => _openOf(projectId)..sort(TaskLogic.compare);
+
+  /// Koliko dugo se zadatak napravljen na ovom uređaju prikazuje prije nego
+  /// ga baza vrati (ako ga server odbije, nestane nakon ovoga).
+  static const _optimisticFor = Duration(minutes: 2);
+
+  /// Zadaci napravljeni na ovom uređaju koje tok baze još nije vratio, npr.
+  /// u projektu koji server još nije potvrdio. Prikazuju se odmah.
+  final Map<String, (TaskItem, DateTime)> _optimistic = {};
+
+  List<TaskItem> _openOf(String projectId) {
+    final real = _open[projectId] ?? const <TaskItem>[];
+    final cutoff = now.subtract(_optimisticFor);
+    final ids = {for (final t in real) t.id};
+    return [
+      ...real,
+      for (final (t, at) in _optimistic.values)
+        if (t.projectId == projectId && !ids.contains(t.id) && at.isAfter(cutoff)) t,
+    ];
+  }
+
+  List<TaskItem> _allOpenUnsorted() => [
+    for (final p in {..._open.keys, ..._optimistic.values.map((e) => e.$1.projectId)}) ..._openOf(p),
+  ];
+
+  /// Pravi projekat (i zadatke iz šablona) bez čekanja servera; sve se
+  /// odmah vidi. Vraća ID projekta.
+  Future<String> createProject({
+    required String name,
+    String emoji = '',
+    int? color,
+    List<String> sections = const [],
+    List<TaskItem> tasks = const [],
+  }) {
+    return repo.createProject(
+      name: name,
+      emoji: emoji,
+      color: color ?? Project.defaultColor,
+      uid: uid,
+      memberName: displayName,
+      sections: sections,
+      tasks: tasks,
+      wait: false,
+      onTasks: (created) {
+        for (final t in created) {
+          _optimistic[taskKey(t)] = (t, now);
+        }
+        notifyListeners();
+      },
+    );
+  }
+
+  /// Pravi zadatak i odmah ga prikazuje. Vraća ID zadatka.
+  String createTask(TaskItem t, {List<String> mentions = const []}) {
+    final id = repo.createTask(t, displayName, mentions: mentions);
+    final created = t.copyWith(id: id);
+    if (!created.isDone) _optimistic[taskKey(created)] = (created, now);
+    notifyListeners();
+    return id;
+  }
 
   /// Otvoreni podzadaci, njihovi podzadaci i dalje.
   List<TaskItem> openDescendants(TaskItem t) => tree.descendantsOf(t);
@@ -108,7 +169,7 @@ class AppData extends ChangeNotifier {
   /// Putanja do zadatka: nadređeni zadaci od vrha.
   List<TaskItem> ancestors(TaskItem t) => tree.ancestorsOf(t);
 
-  Set<String> _openIdsIn(String projectId) => {for (final t in _open[projectId] ?? const <TaskItem>[]) t.id};
+  Set<String> _openIdsIn(String projectId) => {for (final t in _openOf(projectId)) t.id};
 
   /// Otvoreni zadaci koje [t] čeka.
   List<TaskItem> blockersOf(TaskItem t) => [for (final id in t.blockedBy) ?tree.byId(t.projectId, id)];
@@ -196,6 +257,12 @@ class AppData extends ChangeNotifier {
 
   List<Map<String, dynamic>> get templates => _templates;
 
+  /// Bodovi, nivoi i dnevni niz (brojači s profila).
+  Score get score => Score.fromProfile(_profile);
+
+  /// Plan korisnika (sve je trenutno besplatno).
+  Plan get plan => Premium.planOf(_profile);
+
   // ---------- Chat ----------
 
   DateTime? lastMessageAt(String projectId) => _lastMessage[projectId];
@@ -253,6 +320,8 @@ class AppData extends ChangeNotifier {
       if (_subs.containsKey(p.id) || !p.synced) continue;
       _watch<List<TaskItem>>(p.id, () => repo.streamOpenTasks(p.id), (tasks) {
         _open[p.id] = tasks;
+        final ids = {for (final t in tasks) t.id};
+        _optimistic.removeWhere((_, v) => v.$1.projectId == p.id && ids.contains(v.$1.id));
         _reconcileIfNeeded(tasks);
       });
       _watch<List<Goal>>(p.id, () => repo.streamGoals(p.id), (g) => _goals[p.id] = g);

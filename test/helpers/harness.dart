@@ -1,3 +1,4 @@
+import 'package:flutter_test/flutter_test.dart';
 import 'package:duha_app/app.dart';
 import 'package:duha_app/models/activity.dart';
 import 'package:duha_app/models/habit.dart';
@@ -71,4 +72,19 @@ class Harness {
     ],
     child: Consumer<SettingsController>(builder: (context, s, _) => DuhaApp.materialApp(s, home: home)),
   );
+}
+
+/// Pusti animacije i čekanja da se završe.
+Future<void> settle(WidgetTester t) async {
+  for (var i = 0; i < 6; i++) {
+    await t.pump(const Duration(milliseconds: 120));
+  }
+  await t.pumpAndSettle();
+}
+
+/// Visok ekran, da sav sadržaj stane bez pomjeranja.
+Future<void> tall(WidgetTester t) async {
+  t.view.physicalSize = const Size(420, 1400);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
 }

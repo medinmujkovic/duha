@@ -215,6 +215,14 @@ extension TasksRepository on Repository {
 
     final justDone = next.isDone && !t.isDone;
     final reopened = t.isDone && !next.isDone;
+    // Bodovi idu onome ko je zadatak završio (ili svoj dio zajedničkog).
+    final myPartDone = t.type == TaskType.shared && next.parts[uid]?.done == true && t.parts[uid]?.done != true;
+    final myPartUndone = t.type == TaskType.shared && t.parts[uid]?.done == true && next.parts[uid]?.done != true;
+    if ((justDone && t.type != TaskType.shared) || myPartDone) {
+      _score(b, uid, Rewards.pointsFor(t), now, early: now.hour < 8);
+    } else if ((reopened && t.type != TaskType.shared) || myPartUndone) {
+      _score(b, uid, -Rewards.pointsFor(t), t.completedAt ?? now);
+    }
     if (justDone) {
       _count(b, t.projectId, done: 1);
       _subCount(b, t, done: 1);
@@ -256,6 +264,19 @@ extension TasksRepository on Repository {
       targets: t.type == TaskType.shared ? t.assigneeIds.where((id) => id != uid).toList() : const [],
     );
     return (next, b);
+  }
+
+  /// Mijenja brojače nagrada korisnika u istom upisu.
+  void _score(WriteBatch b, String uid, int points, DateTime day, {bool early = false}) {
+    final sign = points >= 0 ? 1 : -1;
+    b.set(_user(uid), {
+      'score': {
+        'points': FieldValue.increment(points),
+        'done': FieldValue.increment(sign),
+        if (early) 'early': FieldValue.increment(1),
+        'days': {Rewards.dayKey(day): FieldValue.increment(sign)},
+      },
+    }, SetOptions(merge: true));
   }
 
   /// Zatvara zajednički zadatak kojem su svi dijelovi završeni, a status nije
@@ -329,10 +350,23 @@ extension TasksRepository on Repository {
   }
 
   /// Dodaje minute fokusiranog rada na zadatak.
-  Future<void> addFocus(TaskItem t, int minutes) => _task(
-    t.projectId,
-    t.id,
-  ).update({'focusMinutes': FieldValue.increment(minutes), 'updatedAt': FieldValue.serverTimestamp()});
+  /// Sa [uid] se minute broje i u nagrade korisnika.
+  Future<void> addFocus(TaskItem t, int minutes, {String? uid}) {
+    final b = _db.batch();
+    b.update(_task(t.projectId, t.id), {
+      'focusMinutes': FieldValue.increment(minutes),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    if (uid != null) {
+      b.set(_user(uid), {
+        'score': {
+          'focus': FieldValue.increment(minutes),
+          'points': FieldValue.increment((minutes ~/ 25) * Rewards.focusPointsPer25),
+        },
+      }, SetOptions(merge: true));
+    }
+    return b.commit();
+  }
 
   /// Završeni zadaci od [from] (za statistiku).
   Future<List<TaskItem>> doneSince(String projectId, DateTime from) async {
@@ -368,6 +402,12 @@ extension TasksRepository on Repository {
     _log(b, t.projectId, uid, name, mentions.isEmpty ? 'comment' : 'mention', t.id, t.title, targets: mentions);
     return b.commit();
   }
+
+  /// Ispravka vlastitog komentara.
+  Future<void> editComment(TaskItem t, String commentId, String text) => _task(
+    t.projectId,
+    t.id,
+  ).collection('comments').doc(commentId).update({'text': text, 'editedAt': FieldValue.serverTimestamp()});
 
   Future<void> deleteComment(TaskItem t, String commentId) {
     final b = _db.batch();

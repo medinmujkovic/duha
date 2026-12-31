@@ -25,6 +25,7 @@ class GoalsScreen extends StatelessWidget {
       appBar: pageBar(
         context,
         context.tr('goals'),
+        icon: Icons.flag_rounded,
         actions: [const SearchButton(), if (MediaQuery.sizeOf(context).width < 640) const ProfileButton()],
       ),
       body: goals.isEmpty

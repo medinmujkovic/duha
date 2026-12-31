@@ -31,24 +31,47 @@ class HomeWidgetSync {
 
   static String _lastSignature = '';
 
-  /// Zadaci za widget: plan dana, pa zakašnjeli, pa današnji.
-  static List<TaskItem> pick(AppData data) {
+  /// Šta widget prikazuje: 'today' (plan, kasni, danas), 'plan', 'tomorrow'
+  /// ili ID projekta.
+  static List<TaskItem> pick(AppData data, {String source = 'today', int rows = maxRows}) {
     final now = data.now;
     final seen = <String>{};
     final out = <TaskItem>[];
     void add(Iterable<TaskItem> list) {
       for (final t in list) {
-        if (out.length >= maxRows) return;
+        if (out.length >= rows) return;
         if (seen.add(AppData.taskKey(t))) out.add(t);
       }
     }
 
     final mine = data.myTasks;
-    add(data.myDayTasks);
-    add(mine.where((t) => TaskLogic.isOverdue(t, now)));
-    add(mine.where((t) => TaskLogic.isDueToday(t, now)));
+    final tomorrow = TaskLogic.dayOf(now).add(const Duration(days: 1));
+    switch (source) {
+      case 'plan':
+        add(data.myDayTasks);
+      case 'tomorrow':
+        add(mine.where((t) => t.dueDate != null && TaskLogic.dayOf(t.dueDate!) == tomorrow));
+      case 'today':
+        add(data.myDayTasks);
+        add(mine.where((t) => TaskLogic.isOverdue(t, now)));
+        add(mine.where((t) => TaskLogic.isDueToday(t, now)));
+      default:
+        add(data.openIn(source).where((t) => t.parentId == null));
+    }
     return out;
   }
+
+  /// Naslov widgeta prema izvoru.
+  static String title(AppData data, String source, String lang) => switch (source) {
+    'today' => AppStrings.of(lang, 'today'),
+    'plan' => AppStrings.of(lang, 'myDay'),
+    'tomorrow' => AppStrings.of(lang, 'tomorrow'),
+    _ => () {
+      final p = data.projectById(source);
+      if (p == null) return AppStrings.of(lang, 'today');
+      return p.isInbox ? AppStrings.of(lang, 'inbox') : '${p.emoji} ${p.name}'.trim();
+    }(),
+  };
 
   /// Opis ispod naslova zadatka u widgetu (vrijeme, "Kasni", projekat).
   static String meta(AppData data, TaskItem t, String lang) {
@@ -63,20 +86,42 @@ class HomeWidgetSync {
     }
     final p = data.projectById(t.projectId);
     if (p != null && !p.isInbox) parts.add('${p.emoji} ${p.name}'.trim());
-    return parts.join('  ·  ');
+    return parts.join(', ');
   }
 
   /// Upisuje podatke za widget i traži da se ponovo iscrta (samo kad se nešto promijenilo).
-  static Future<void> push(AppData data, String lang) async {
+  static Future<void> push(
+    AppData data,
+    String lang, {
+    String source = 'today',
+    String style = 'teal',
+    int rows = maxRows,
+  }) async {
     if (!supported || !data.loaded) return;
-    final tasks = pick(data);
-    final open = data.myTasks
-        .where((t) => TaskLogic.isDueToday(t, data.now) || TaskLogic.isOverdue(t, data.now))
-        .length;
+    // Izvor koji više ne postoji (obrisan projekat) vraća se na Danas.
+    final src = const ['today', 'plan', 'tomorrow'].contains(source) || data.projectById(source) != null
+        ? source
+        : 'today';
+    final tasks = pick(data, source: src, rows: rows.clamp(1, maxRows));
+    final open = src == 'today'
+        ? data.myTasks.where((t) => TaskLogic.isDueToday(t, data.now) || TaskLogic.isOverdue(t, data.now)).length
+        : tasks.length;
+    final keys = {for (final t in tasks) AppData.taskKey(t)};
+    // Kvačica u widgetu sakrije red odmah; skrivenim ostaju samo zadaci koji
+    // su još na listi (upis u bazu još traje).
+    String pending = '';
+    try {
+      pending = (await HomeWidget.getWidgetData<String>('w_pending') ?? '')
+          .split(',')
+          .where((k) => k.isNotEmpty && keys.contains(k))
+          .join(',');
+    } catch (_) {}
     final values = <String, String>{
-      'w_title': AppStrings.of(lang, 'today'),
+      'w_title': title(data, src, lang),
       'w_count': open == 0 ? '' : '$open',
       'w_empty': AppStrings.of(lang, 'widgetEmpty'),
+      'w_style': style,
+      'w_pending': pending,
       'w_n': '${tasks.length}',
       for (final (i, t) in tasks.indexed) ...{
         'w_${i}_title': t.title,
@@ -96,6 +141,25 @@ class HomeWidgetSync {
     } catch (e) {
       debugPrint('Home widget update failed: $e');
     }
+  }
+
+  /// Ponudi dodavanje widgeta na početni ekran (ako launcher to podržava).
+  static Future<bool> requestPin() async {
+    if (!supported) return false;
+    try {
+      if (await HomeWidget.isRequestPinWidgetSupported() != true) return false;
+      await HomeWidget.requestPinWidget(androidName: _provider);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Skida oznaku "čeka upis" s reda (nakon upisa ili ako upis nije uspio).
+  static Future<void> clearPending(String key) async {
+    final list = (await HomeWidget.getWidgetData<String>('w_pending') ?? '').split(',')
+      ..removeWhere((k) => k.isEmpty || k == key);
+    await HomeWidget.saveWidgetData<String>('w_pending', list.join(','));
   }
 
   /// Uklanja red iz widgeta odmah nakon štikliranja, prije nego se aplikacija javi.
@@ -154,10 +218,16 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       final b = await repo.getTask(task.projectId, id);
       if (b != null && !b.isDone) return;
     }
-    await HomeWidgetSync.removeRow(key);
     final name = user.displayName ?? user.email?.split('@').first ?? '';
     await repo.toggleNow(task, user.uid, name, true, openDescendants: await repo.fetchOpenDescendants(task));
+    await HomeWidgetSync.removeRow(key);
   } catch (e) {
     debugPrint('Widget toggle failed: $e');
+  } finally {
+    // Red je već sakriven u widgetu; ako upis nije uspio, ponovo se pojavi.
+    try {
+      await HomeWidgetSync.clearPending(key);
+      await HomeWidget.updateWidget(androidName: 'TodayWidgetProvider');
+    } catch (_) {}
   }
 }

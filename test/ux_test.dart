@@ -9,13 +9,6 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'helpers/harness.dart';
 
-Future<void> settle(WidgetTester t) async {
-  for (var i = 0; i < 6; i++) {
-    await t.pump(const Duration(milliseconds: 120));
-  }
-  await t.pumpAndSettle();
-}
-
 void main() {
   setUpAll(() async => initializeDateFormatting());
 

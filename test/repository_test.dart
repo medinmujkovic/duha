@@ -1,3 +1,4 @@
+import 'package:duha_app/logic/rewards.dart';
 import 'package:duha_app/models/habit.dart';
 import 'package:duha_app/models/project.dart';
 import 'package:duha_app/models/sprint.dart';
@@ -311,5 +312,63 @@ void main() {
     expect(msgs.single.text, 'Pogledaj @belma');
     final acts = await repo.streamActivity(pid).first;
     expect(acts.single.targetIds, ['b']);
+  });
+
+  test('nagrade: bodovi i dani se mijenjaju sa završavanjem i vraćanjem', () async {
+    await repo.ensureUser(uid: 'a', email: 'a@x.ba', name: 'Amra', inboxName: 'Inbox');
+    final id = repo.createTask(
+      const TaskItem(id: '', projectId: 'p_a', title: 'Hitno', createdBy: 'a', priority: 3),
+      'Amra',
+    );
+    await settle();
+    final t = await task('p_a', id);
+    final done = await repo.toggleNow(t, 'a', 'Amra', true);
+    var score = Score.fromProfile((await db.collection('users').doc('a').get()).data()!);
+    expect(score.points, 25);
+    expect(score.done, 1);
+    expect(score.today(DateTime.now()), 1);
+    await repo.toggleNow(done, 'a', 'Amra', false);
+    score = Score.fromProfile((await db.collection('users').doc('a').get()).data()!);
+    expect(score.points, 0);
+    expect(score.done, 0);
+
+    await repo.saveHabit(const Habit(id: '', projectId: 'p_a', name: 'Voda'));
+    final h = (await repo.streamHabits('p_a').first).single;
+    await repo.setHabitDone(h, DateTime.now(), true, uid: 'a');
+    score = Score.fromProfile((await db.collection('users').doc('a').get()).data()!);
+    expect(score.points, Rewards.habitPoints);
+    expect(score.today(DateTime.now()), 1);
+  });
+
+  test('komentar: ispravka teksta i oznaka ispravke', () async {
+    final pid = await newProject();
+    final id = repo.createTask(TaskItem(id: '', projectId: pid, title: 'Plan', createdBy: 'a'), 'Amra');
+    await settle();
+    final t = await task(pid, id);
+    await repo.addComment(t, 'a', 'Amra', 'Prvi tekst');
+    var list = await repo.streamComments(pid, id).first;
+    await repo.editComment(t, list.single.id, 'Ispravljen tekst');
+    list = await repo.streamComments(pid, id).first;
+    expect(list.single.text, 'Ispravljen tekst');
+    expect(list.single.edited, isTrue);
+  });
+
+  test('brisanje naloga: vlastiti projekti i Inbox nestaju, iz tuđih se izlazi', () async {
+    await repo.ensureUser(uid: 'a', email: 'a@x.ba', name: 'Amra', inboxName: 'Inbox');
+    await repo.ensureUser(uid: 'b', email: 'b@x.ba', name: 'Belma', inboxName: 'Inbox');
+    final mine = await newProject('Moj');
+    final theirs = await repo.createProject(name: 'Njen', uid: 'b', memberName: 'Belma');
+    final code = (await db.collection('spaces').doc(theirs).get()).data()!['inviteCode'] as String;
+    await repo.joinByCode(code, 'a', 'Amra');
+    final projects = await repo.streamMyProjects('a').first;
+    expect(repo.ownedShared('a', projects), isEmpty);
+    final exported = await repo.exportMyData('a', projects);
+    expect((exported['projects']! as List).length, 3);
+    await repo.deleteMyData('a', 'Amra', projects);
+    expect((await db.collection('spaces').doc(mine).get()).exists, isFalse);
+    expect((await db.collection('spaces').doc('p_a').get()).exists, isFalse);
+    expect((await db.collection('users').doc('a').get()).exists, isFalse);
+    final other = await project(theirs);
+    expect(other.memberIds, ['b']);
   });
 }

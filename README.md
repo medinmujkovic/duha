@@ -5,19 +5,22 @@ Besplatna aplikacija za zadatke, navike, projekte i timove. Jedan Flutter kod za
 ## Šta aplikacija radi
 
 **Svakodnevno**
-* **Danas:** zaglavlje s pozdravom i suncem koje prelazi luk dana, napredak za danas, navike, zakašnjeli zadaci, zadaci za danas i bez roka. Dodir na krug napretka otvara statistiku.
+* **Danas:** zaglavlje s pozdravom i suncem koje prelazi luk dana, bodovi i dnevni cilj, navike, plan dana, zakašnjeli zadaci, zadaci za danas, sutra i bez roka. Dugme s klizačima u zaglavlju bira koji dijelovi se vide i kojim redom.
 * **Plan dana:** ujutro izaberete zadatke koje danas zaista radite; oni idu na vrh, ostalo ostaje ispod.
-* **Brzi unos jednom rečenicom:** "sutra 9h sastanak #posao !visok" sam prepozna datum, vrijeme, oznaku i prioritet, na bosanskom i engleskom (danas, sutra, u petak, za 3 dana, 25.12., 14:30, svaki dan, svaki radni dan, svakih 3 dana, svake srijede i petka, @član...).
+* **Brzi unos jednom rečenicom:** "sutra 9h sastanak #posao !visok" sam prepozna datum, vrijeme, oznaku i prioritet, na bosanskom i engleskom (danas, sutra, u petak, za 3 dana, 25.12., 14:30, svaki dan, svaki radni dan, svakih 3 dana, svake srijede i petka, @član...). Prepoznati dijelovi se oboje u polju, ispod piše tačan naslov, a svaka postavka je zaseban čip: X vraća tekst u naslov. Raspored, prioritet i oznaka mogu se dodati i dugmadima, bez pisanja.
+* **Raspored u jednom prozoru:** datum (danas, sutra, vikend, sljedeća sedmica ili kalendar), vrijeme, trajanje ili kraj, ponavljanje i podsjetnici odjednom.
 * **Prevlačenje zadatka:** udesno je urađen, ulijevo ide za sutra, a zakašnjeli za danas (uz "Poništi"). Svi zakašnjeli zadaci jednim dodirom idu na danas.
 * **Fokus režim (Pomodoro):** 25 minuta rada i 5 minuta pauze, minute se bilježe na zadatak.
 * **Pretraga svega:** zadaci, projekti, ciljevi, navike i poruke (Ctrl+K na računaru).
-* **Kalendar:** sedmica ili cijeli mjesec, a ispod lista po danima; višednevni zadaci se vide na svakom svom danu.
+* **Kalendar:** sedmica ili cijeli mjesec, a ispod lista po danima ili **dan po satima** (termin stoji na svom satu, visina je trajanje, crvena linija je sada; dodir na prazan sat dodaje zadatak u to vrijeme). Višednevni zadaci se vide na svakom svom danu.
+* **Izvoz u kalendar** (Google, Apple, Outlook): `.ics` fajl sa svim zadacima s rokom, ili jedan zadatak iz njegovog menija.
 * **Statistika:** završeno po danima, sedmica prema prošloj, niz dana, vrijeme fokusa, uspješnost navika.
 * **Podsjetnici** na telefonu za rokove i navike (bez servera), do pet po zadatku.
-* **Widget na početnom ekranu Androida:** današnji zadaci, štikliranje bez otvaranja aplikacije i brzo dodavanje.
+* **Widget na početnom ekranu Androida:** dodir na red otvara zadatak, kvačica ga završava bez otvaranja aplikacije (red nestaje odmah), dugme + brzo dodaje, a dugme s klizačima otvara postavke widgeta: šta prikazuje (Danas, plan, sutra ili jedan projekat), izgled (boja Duhe, svijetli, tamni) i broj zadataka. U izboru widgeta na Androidu 12+ vidi se pregled.
+* **Uspjesi:** bodovi za završene zadatke, navike i fokus, nivoi, dnevni cilj s nizom dana, mapa zadnjih 12 sedmica i 12 dostignuća. Vraćen zadatak vraća i bodove.
 
 **Navike**
-* Raspored po danima u sedmici, niz uzastopnih dana, najduži niz, uspješnost u posljednjih 30 dana, mapa ispunjenosti i dnevni podsjetnik.
+* Kategorije (zdravlje, kondicija, um, učenje, posao, kuća, ljudi, novac), filter po kategoriji, raspored po danima u sedmici, niz uzastopnih dana, najduži niz, uspješnost u posljednjih 30 dana, mapa ispunjenosti i dnevni podsjetnik.
 
 **Projekti**
 * **Inbox** za zadatke bez projekta, i **projekti** koji su lični ili podijeljeni. Projekat postaje podijeljen kad nekoga pozovete kodom od 6 znakova (Viber, WhatsApp, e-mail). Uloge: vlasnik, administrator, član.
@@ -29,7 +32,8 @@ Besplatna aplikacija za zadatke, navike, projekte i timove. Jedan Flutter kod za
 * **Šabloni projekata** (gotovi i vlastiti, sa sekcijama).
 * **Tri vrste zadataka:** jedna osoba; **svako mora uraditi** (svaki član označi svoj dio, a zadatak se **sam zatvara** kad zadnji završi); **dovoljno je jedan** (zatvara ga prvi koji uradi).
 * Rok, trajanje (od do), podsjetnici, procjena vremena, prioritet, oznake u boji s emotikonom, zavisnost ("čeka na"), vlastita polja projekta, linkovi, komentari, ponavljanje (dnevno, radnim danima, sedmično, izabrani dani, svakih N dana, mjesečno).
-* Zadatak se može premjestiti u drugi projekat, zajedno s podzadacima.
+* Zadatak se može premjestiti u drugi projekat, zajedno s podzadacima, ili duplicirati.
+* Komentari se mogu ispraviti (uz oznaku "ispravljeno") i obrisati iz menija pored komentara.
 * **Sprintovi:** početak i kraj, cilj sprinta, dodavanje iz backloga, grafikon napretka (burndown), zatvaranje sprinta s prebacivanjem nedovršenih zadataka.
 * **Chat** podijeljenog projekta: **@spominjanje**, reakcije (i izbor svih emotikona), odgovor na poruku (i prevlačenjem), oznaka novih poruka.
 
@@ -37,12 +41,19 @@ Besplatna aplikacija za zadatke, navike, projekte i timove. Jedan Flutter kod za
 * Dugoročni ciljevi s ciljnim datumom, ključnim koracima i vezom na projekte i navike. Napredak se računa sam.
 
 **Izgled i rad**
-* Četiri teme boja (Tirkiz, Šljiva, Ponoć, Zora), svaka u svijetloj i tamnoj varijanti.
+* Četiri teme boja (Tirkiz, Šljiva, Ponoć, Zora), svaka u svijetloj i tamnoj varijanti, i **boja za svaku karticu** (Kalendar plav, Navike crvene, Projekti ljubičasti, Ciljevi zeleni), uz znak kartice u naslovu.
+* **Postavke:** kartica pri pokretanju, zadani projekat za nove zadatke, raspored ekrana Danas, boje kartica, slavlje, widget, izvoz u kalendar, preuzimanje svih podataka (JSON), brisanje naloga sa svim podacima, politika privatnosti i uslovi korištenja.
 * Fontovi Bricolage Grotesque (naslovi) i Inter (tekst); animacije koje prate radnje (prelazi između ekrana, kvačica, vibracija).
 * Prilagođen ekranu: plutajući donji meni na telefonu, bočni meni na tabletu i računaru.
 * Prečice na računaru: Ctrl+N brzi unos, Ctrl+Shift+N novi zadatak, Ctrl+K pretraga, Alt+1 do 5 prelaz između ekrana.
 * Rad bez interneta: promjene se sinhronizuju kad se veza vrati.
 * Bosanski i engleski.
+
+## Prije objave na Google Play
+
+* U `lib/l10n/legal.dart` upišite kontakt e-mail umjesto `POPUNITI_KONTAKT_EMAIL` (isto u `web/privacy.html` i `web/terms.html`) i provjerite tekst politike privatnosti i uslova.
+* Nakon objave web verzije politika je na `https://VAŠ-PROJEKAT.web.app/privacy.html`; tu adresu Google Play traži u obrascu aplikacije, kao i za brisanje naloga (brisanje je u aplikaciji: Postavke, Obriši nalog).
+* **Premium (pripremljeno, nije uključeno):** `lib/services/premium.dart` sadrži plan korisnika i popis funkcija. Polje `plan` na profilu korisnik ne može sam mijenjati (pravila baze). Naplata preko Google Playa traži račun programera, profil prodavca i server za provjeru kupovine, pa za nju Spark plan nije dovoljan.
 
 ## Šta je besplatno
 

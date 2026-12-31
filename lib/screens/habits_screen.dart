@@ -11,28 +11,69 @@ import '../ui/habit_widgets.dart';
 import '../ui/helpers.dart';
 import 'home_shell.dart';
 
-class HabitsScreen extends StatelessWidget {
+class HabitsScreen extends StatefulWidget {
   const HabitsScreen({super.key});
+
+  @override
+  State<HabitsScreen> createState() => _HabitsScreenState();
+}
+
+class _HabitsScreenState extends State<HabitsScreen> {
+  HabitCategory? _category;
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppData>();
     final now = DateTime.now();
-    final habits = data.habits;
+    final all = data.habits;
+    final used = {for (final h in all) h.category};
+    final category = used.contains(_category) ? _category : null;
+    final habits = category == null ? all : all.where((h) => h.category == category).toList();
     final today = habits.where((h) => HabitLogic.isScheduled(h, now)).toList();
     final other = habits.where((h) => !HabitLogic.isScheduled(h, now)).toList();
     return Scaffold(
       appBar: pageBar(
         context,
         context.tr('habits'),
+        icon: Icons.local_fire_department_rounded,
         actions: [const SearchButton(), if (MediaQuery.sizeOf(context).width < 640) const ProfileButton()],
       ),
-      body: habits.isEmpty
+      body: all.isEmpty
           ? EmptyState(icon: Icons.local_fire_department_rounded, text: context.tr('habitsEmpty'))
           : ListView(
               padding: const EdgeInsets.only(bottom: 120),
               children: [
                 IntroText(context.tr('habitsIntro')),
+                if (used.length > 1)
+                  SizedBox(
+                    height: 52,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: pagePadding, vertical: 6),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(context.tr('all')),
+                            selected: category == null,
+                            onSelected: (_) => setState(() => _category = null),
+                          ),
+                        ),
+                        for (final c in HabitCategory.values)
+                          if (used.contains(c))
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                showCheckmark: false,
+                                avatar: Icon(habitCategoryIcon(c), size: 18, color: Color(c.color)),
+                                label: Text(context.tr(c.labelKey)),
+                                selected: category == c,
+                                onSelected: (_) => setState(() => _category = c),
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
                 if (today.isNotEmpty) SectionHeader(context.tr('today'), count: today.length),
                 for (final (i, h) in today.indexed) _HabitCard(habit: h, now: now, index: i),
                 if (other.isNotEmpty) SectionHeader(context.tr('notScheduledToday'), count: other.length),
@@ -53,7 +94,7 @@ class _HabitCard extends StatelessWidget {
   void _toggle(BuildContext context, DateTime day) {
     final data = context.read<AppData>();
     final done = HabitLogic.isDone(habit, day);
-    fire(context, () => data.repo.setHabitDone(habit, day, !done));
+    fire(context, () => data.repo.setHabitDone(habit, day, !done, uid: data.uid));
     final streak = HabitLogic.currentStreak(habit, now);
     if (!done && HabitLogic.dayOf(day) == HabitLogic.dayOf(now) && (streak + 1) % 7 == 0) {
       celebrate(context);
@@ -92,11 +133,29 @@ class _HabitCard extends StatelessWidget {
                   children: [
                     Text(habit.name, style: tt.titleMedium),
                     const SizedBox(height: 2),
-                    Text(
-                      streak > 0
-                          ? '🔥 ${context.tr('streak', {'n': '$streak'})}'
-                          : (habit.daily ? context.tr('everyDay') : weekdaysLabel(context, habit.days)),
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (habit.category != HabitCategory.other)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(habitCategoryIcon(habit.category), size: 14, color: Color(habit.category.color)),
+                              const SizedBox(width: 4),
+                              Text(
+                                context.tr(habit.category.labelKey),
+                                style: tt.bodySmall?.copyWith(color: Color(habit.category.color)),
+                              ),
+                            ],
+                          ),
+                        Text(
+                          streak > 0
+                              ? '🔥 ${context.tr('streak', {'n': '$streak'})}'
+                              : (habit.daily ? context.tr('everyDay') : weekdaysLabel(context, habit.days)),
+                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -147,15 +206,22 @@ class HabitDetailScreen extends StatelessWidget {
     final now = DateTime.now();
     final tt = Theme.of(context).textTheme;
     final color = Color(h.colorValue);
-    Widget stat(String label, String value) => Expanded(
+    // Tri jednaka okvira: ista visina, sadržaj centriran.
+    Widget stat(IconData icon, String label, String value) => Expanded(
       child: AppCard(
         margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(value, style: tt.headlineSmall?.copyWith(color: color)),
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: tt.headlineSmall?.copyWith(color: color, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 2),
-            Text(label, style: tt.bodySmall),
+            Text(label, textAlign: TextAlign.center, maxLines: 2, style: tt.bodySmall),
           ],
         ),
       ),
@@ -189,12 +255,19 @@ class HabitDetailScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 40),
         children: [
-          Row(
-            children: [
-              stat(context.tr('currentStreak'), '${HabitLogic.currentStreak(h, now)}'),
-              stat(context.tr('bestStreak'), '${HabitLogic.bestStreak(h, now)}'),
-              stat(context.tr('successRate'), '${(HabitLogic.rate(h, now) * 100).round()}%'),
-            ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                stat(
+                  Icons.local_fire_department_rounded,
+                  context.tr('currentStreak'),
+                  '${HabitLogic.currentStreak(h, now)}',
+                ),
+                stat(Icons.emoji_events_outlined, context.tr('bestStreak'), '${HabitLogic.bestStreak(h, now)}'),
+                stat(Icons.percent_rounded, context.tr('successRate'), '${(HabitLogic.rate(h, now) * 100).round()}%'),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           AppCard(
@@ -254,6 +327,7 @@ class _HabitEditorState extends State<_HabitEditor> {
     ...(widget.habit?.days ?? const [1, 2, 3, 4, 5, 6, 7]),
   ];
   late String? _reminder = widget.habit?.reminder;
+  late HabitCategory _category = widget.habit?.category ?? HabitCategory.other;
 
   @override
   void dispose() {
@@ -275,6 +349,7 @@ class _HabitEditorState extends State<_HabitEditor> {
       days: (_days..sort()),
       reminder: _reminder,
       clearReminder: _reminder == null,
+      category: _category,
     );
     fire(context, () => data.repo.saveHabit(h));
     Navigator.pop(context);
@@ -296,6 +371,23 @@ class _HabitEditorState extends State<_HabitEditor> {
             autofocus: widget.habit == null,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: context.tr('habitName')),
+          ),
+          const SizedBox(height: 16),
+          Text(context.tr('category'), style: tt.labelLarge),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final c in HabitCategory.values)
+                ChoiceChip(
+                  showCheckmark: false,
+                  avatar: Icon(habitCategoryIcon(c), size: 18, color: Color(c.color)),
+                  label: Text(context.tr(c.labelKey)),
+                  selected: _category == c,
+                  onSelected: (_) => setState(() => _category = c),
+                ),
+            ],
           ),
           const SizedBox(height: 16),
           Text(context.tr('icon'), style: tt.labelLarge),

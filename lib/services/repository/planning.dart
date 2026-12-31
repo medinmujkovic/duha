@@ -22,8 +22,22 @@ extension PlanningRepository on Repository {
   Future<void> deleteHabit(Habit h) => _sub(h.projectId, 'habits').doc(h.id).delete();
 
   /// Označava naviku urađenom (ili ne) za dati dan.
-  Future<void> setHabitDone(Habit h, DateTime day, bool done) =>
-      _sub(h.projectId, 'habits').doc(h.id).update({'log.${HabitLogic.key(day)}': done ? true : FieldValue.delete()});
+  /// Označava navika za dan. Sa [uid] se mijenjaju i bodovi korisnika.
+  Future<void> setHabitDone(Habit h, DateTime day, bool done, {String? uid}) {
+    final b = _db.batch();
+    b.update(_sub(h.projectId, 'habits').doc(h.id), {'log.${HabitLogic.key(day)}': done ? true : FieldValue.delete()});
+    final was = h.log.contains(HabitLogic.key(day));
+    if (uid != null && was != done) {
+      final sign = done ? 1 : -1;
+      b.set(_user(uid), {
+        'score': {
+          'points': FieldValue.increment(sign * Rewards.habitPoints),
+          'days': {Rewards.dayKey(day): FieldValue.increment(sign)},
+        },
+      }, SetOptions(merge: true));
+    }
+    return b.commit();
+  }
 
   // ---------- Sprintovi ----------
 

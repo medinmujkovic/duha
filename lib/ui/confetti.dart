@@ -1,10 +1,19 @@
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../services/settings_controller.dart';
 
 /// Kratka proslava (konfete) preko cijelog ekrana, npr. kad se završi
 /// zajednički zadatak ili navika dostigne novi niz.
 void celebrate(BuildContext context) {
+  // Slavlje se može isključiti u postavkama.
+  try {
+    if (!context.read<SettingsController>().celebrations) return;
+  } on ProviderNotFoundException {
+    // Bez postavki (npr. u testu dijela ekrana) slavlje ostaje uključeno.
+  }
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
   if (MediaQuery.maybeDisableAnimationsOf(context) == true) return;

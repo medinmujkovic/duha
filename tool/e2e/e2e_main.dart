@@ -163,6 +163,34 @@ Future<void> main() async {
     check('navike', data.habits.length, 1);
     check('greška', data.error, null);
 
+    // v6: bodovi, komentar s ispravkom, projekat bez čekanja servera.
+    final scored = data.openIn(inbox.id).first;
+    TaskItem? doneTask;
+    await step('završetak s bodovima', () async => doneTask = await repo.toggleNow(scored, uid, 'Ana', true));
+    await wait();
+    check('bodovi', data.score.points > 0, true);
+    check('danas završeno', data.score.today(DateTime.now()), 1);
+    await step('vraćanje oduzima bodove', () => repo.toggleNow(doneTask!, uid, 'Ana', false));
+    await wait();
+    check('bodovi vraćeni', data.score.points, 0);
+    await step('komentar', () => repo.addComment(first, uid, 'Ana', 'Prvi'));
+    await wait();
+    final comments = await repo.streamComments(first.projectId, first.id).first;
+    await step('ispravka komentara', () => repo.editComment(first, comments.single.id, 'Ispravljen'));
+    final templateId = await data.createProject(
+      name: 'Brzi šablon',
+      sections: ['Plan'],
+      tasks: [
+        TaskItem(id: '', projectId: '', sectionId: 'Plan', title: 'Prvi korak', createdBy: uid, assigneeIds: [uid]),
+      ],
+    );
+    check('šablon odmah vidljiv', data.openIn(templateId).length, 1);
+    await wait();
+    await wait();
+    check('šablon potvrđen', data.projectById(templateId)?.synced, true);
+    check('šablon zadaci', data.openIn(templateId).length, 1);
+    check('greška nakon v6 koraka', data.error, null);
+
     // Drugi član: pridruživanje i rad u podijeljenom projektu.
     final code = data.projectById(pid)?.inviteCode;
     await FirebaseAuth.instance.signOut();
@@ -217,7 +245,7 @@ Future<void> main() async {
       await wait();
       final g = await repo.getTask(pid, parent);
       check('podzadaci nakon člana', '${g?.subDone}/${g?.subCount}', '1/2');
-      check('komentar izbrojan', g?.commentCount, 1);
+      check('komentar izbrojan', g?.commentCount, 2);
       check('sekcije nakon člana', d2.projectById(pid)?.sections.length, 2);
       check('brojač završenih', d2.projectById(pid)?.doneCount, 1);
     }

@@ -110,7 +110,7 @@ class _FocusScreenState extends State<FocusScreen> {
   void _save(int minutes) {
     _savedMinutes += minutes;
     final data = context.read<AppData>();
-    data.repo.addFocus(widget.task, minutes).catchError((Object e) {
+    data.repo.addFocus(widget.task, minutes, uid: data.uid).catchError((Object e) {
       if (mounted) showSnack(context, friendlyError(context.lang, e));
     });
   }
@@ -137,7 +137,10 @@ class _FocusScreenState extends State<FocusScreen> {
         // Izlazak usred rada: sačuvaj odrađene minute.
         if (didPop && work && _workStarted != null) {
           final worked = (_length - (_running ? _endsAt!.difference(DateTime.now()) : _left)).inMinutes;
-          if (worked >= 1) context.read<AppData>().repo.addFocus(widget.task, worked).ignore();
+          if (worked >= 1) {
+            final data = context.read<AppData>();
+            data.repo.addFocus(widget.task, worked, uid: data.uid).ignore();
+          }
         }
       },
       child: Scaffold(

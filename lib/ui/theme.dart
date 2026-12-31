@@ -13,9 +13,29 @@ class AppTheme {
   static const radius = 20.0;
   static const display = 'Bricolage';
 
-  static ThemeData build(Brightness b, DuhaPalette palette) {
+  static final _cache = <(Brightness, String, int?), ThemeData>{};
+
+  /// Tema s bojom kartice (npr. Kalendar plav, Navike crvene): ista
+  /// tema aplikacije, samo glavna boja dolazi od kartice.
+  static ThemeData forAccent(Brightness b, DuhaPalette palette, Color? accent) =>
+      _cache.putIfAbsent((b, palette.id, accent?.toARGB32()), () => build(b, palette, primary: accent));
+
+  static ThemeData build(Brightness b, DuhaPalette palette, {Color? primary}) {
     final dark = b == Brightness.dark;
-    final t = palette.tones(b);
+    final base0 = palette.tones(b);
+    final t = primary == null
+        ? base0
+        : Tones(
+            primary: dark ? Color.lerp(primary, Colors.white, 0.18)! : primary,
+            onPrimary: Colors.white,
+            background: base0.background,
+            surface: base0.surface,
+            surfaceHigh: base0.surfaceHigh,
+            outline: base0.outline,
+            text: base0.text,
+            muted: base0.muted,
+            hero: base0.hero,
+          );
     final error = dark ? const Color(0xFFFF7B7B) : const Color(0xFFD23C3C);
     final container = Color.alphaBlend(t.primary.withValues(alpha: dark ? 0.22 : 0.12), t.surface);
 
@@ -159,12 +179,20 @@ class AppTheme {
         style: TextButton.styleFrom(shape: const StadiumBorder(), textStyle: text.labelLarge),
       ),
       iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: t.text)),
+      // Izabrani čip mora se jasno razlikovati: jača podloga, okvir i tekst
+      // u boji teme (ranije su izabrani i neizabrani izgledali gotovo isto).
       chipTheme: ChipThemeData(
         shape: const StadiumBorder(),
-        side: BorderSide.none,
+        side: WidgetStateBorderSide.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? BorderSide(color: t.primary, width: 1.5) : BorderSide.none,
+        ),
         labelStyle: text.labelMedium?.copyWith(color: t.text),
-        backgroundColor: t.surfaceHigh,
-        selectedColor: container,
+        color: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? Color.alphaBlend(t.primary.withValues(alpha: dark ? 0.34 : 0.2), t.surface)
+              : t.surfaceHigh,
+        ),
+        checkmarkColor: t.primary,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(

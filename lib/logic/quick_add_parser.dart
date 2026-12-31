@@ -1,5 +1,21 @@
 import '../models/task.dart';
 
+/// Vrsta prepoznatog dijela teksta.
+enum QuickToken { date, time, repeat, priority, tag, mention }
+
+/// Prepoznati dio teksta: položaj u unosu i vrsta.
+class QuickAddSpan {
+  const QuickAddSpan(this.start, this.end, this.kind, this.text);
+
+  final int start;
+  final int end;
+  final QuickToken kind;
+  final String text;
+
+  /// Ključ za "ne prepoznaj ovo": isti tekst se poslije ostavlja u naslovu.
+  String get key => text.trim().toLowerCase();
+}
+
 /// Rezultat brzog unosa, npr. "sutra 9h prezentacija #posao !visok".
 class QuickAddResult {
   final String title;
@@ -12,6 +28,9 @@ class QuickAddResult {
   final int repeatEvery;
   final List<int> repeatDays;
 
+  /// Dijelovi unosa koji su prepoznati (ne ulaze u naslov).
+  final List<QuickAddSpan> spans;
+
   const QuickAddResult({
     required this.title,
     this.due,
@@ -22,6 +41,7 @@ class QuickAddResult {
     this.recurrence = Recurrence.none,
     this.repeatEvery = 1,
     this.repeatDays = const [],
+    this.spans = const [],
   });
 
   bool get hasExtras =>
@@ -61,8 +81,13 @@ class QuickAddParser {
     'sunday': 7,
   };
 
-  static QuickAddResult parse(String input, DateTime now) {
-    var text = ' ${input.trim()} ';
+  /// [ignore] su ključevi dijelova koje korisnik želi zadržati u naslovu.
+  static QuickAddResult parse(String input, DateTime now, {Set<String> ignore = const {}}) {
+    // Razmak na početku i kraju olakšava granice riječi; pozicije u [text]
+    // su za jedan veće nego u [input].
+    var text = ' $input ';
+    final spans = <QuickAddSpan>[];
+    QuickToken kind = QuickToken.date;
     final today = DateTime(now.year, now.month, now.day);
     DateTime? date;
     int? hour;
@@ -74,19 +99,28 @@ class QuickAddParser {
     final tags = <String>[];
     final mentions = <String>[];
 
+    // Prepoznati dio se zamijeni razmacima iste dužine, pa pozicije ostalih
+    // dijelova ostaju tačne.
     String cut(RegExp re, void Function(RegExpMatch m) onMatch, {bool once = true}) {
-      final matches = re.allMatches(text).toList();
+      final matches = re.allMatches(text).where((m) => !ignore.contains(m.group(0)!.trim().toLowerCase())).toList();
       if (matches.isEmpty) return text;
       final use = once ? [matches.first] : matches;
       for (final m in use) {
+        final before = (date, hour, priority, recurrence, tags.length, mentions.length, repeatDays.length);
         onMatch(m);
+        final after = (date, hour, priority, recurrence, tags.length, mentions.length, repeatDays.length);
+        if (before == after) continue;
+        spans.add(QuickAddSpan(m.start - 1, m.end - 1, kind, m.group(0)!));
       }
       for (final m in use.reversed) {
-        text = text.replaceRange(m.start, m.end, ' ');
+        if (spans.any((s) => s.start == m.start - 1)) {
+          text = text.replaceRange(m.start, m.end, ' ' * (m.end - m.start));
+        }
       }
       return text;
     }
 
+    kind = QuickToken.repeat;
     // Ponavljanje (prvo duži izrazi, da "svaki radni dan" ne postane "svaki dan")
     cut(
       _w(r'svaki radni dan|svakog radnog dana|radnim danima|every weekday|weekdays'),
@@ -142,10 +176,13 @@ class QuickAddParser {
     );
 
     // Oznake i spominjanja
+    kind = QuickToken.tag;
     cut(RegExp(r'(?<=^|\s)#([\p{L}\p{N}_\-]+)', unicode: true), (m) => tags.add(m.group(1)!), once: false);
+    kind = QuickToken.mention;
     cut(RegExp(r'(?<=^|\s)@([\p{L}\p{N}_\-.]+)', unicode: true), (m) => mentions.add(m.group(1)!), once: false);
 
     // Prioritet
+    kind = QuickToken.priority;
     final prio = <RegExp, int>{
       _w(r'!(?:hitno|urgent|1)|!!!'): 3,
       _w(r'!(?:visok|visoko|high|2)|!!'): 2,
@@ -158,6 +195,7 @@ class QuickAddParser {
     }
 
     // Relativni datumi
+    kind = QuickToken.date;
     cut(_w(r'(?:za|in)\s+(\d{1,3})\s+(?:dan|dana|day|days)'), (m) {
       date = today.add(Duration(days: int.parse(m.group(1)!)));
     });
@@ -214,6 +252,7 @@ class QuickAddParser {
       minute = min;
     }
 
+    kind = QuickToken.time;
     final timePatterns = [
       _w(r'(?:u|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm|h|sati|sata)?'),
       _w(r'(\d{1,2}):(\d{2})\s*(am|pm|h)?'),
@@ -273,6 +312,7 @@ class QuickAddParser {
       recurrence: recurrence,
       repeatEvery: repeatEvery,
       repeatDays: repeatDays.toList()..sort(),
+      spans: spans..sort((a, b) => a.start.compareTo(b.start)),
     );
   }
 

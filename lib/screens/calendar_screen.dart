@@ -6,6 +6,8 @@ import '../l10n/strings.dart';
 import '../logic/task_logic.dart';
 import '../models/task.dart';
 import '../services/app_data.dart';
+import '../ui/calendar_export.dart';
+import '../ui/day_timeline.dart';
 import '../ui/habit_widgets.dart';
 import '../ui/helpers.dart';
 import '../ui/task_tile.dart';
@@ -24,6 +26,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   /// Sklopljen kalendar pokazuje jednu sedmicu, raširen cijeli mjesec.
   bool _expanded = false;
+
+  /// Prikaz dana po satima umjesto liste.
+  bool _dayView = false;
 
   static const _listDays = 30;
 
@@ -77,70 +82,122 @@ class _CalendarScreenState extends State<CalendarScreen> {
               .toList()
         : const <TaskItem>[];
 
+    final Widget viewSwitch = IconSwitch(
+      value: _dayView,
+      onChanged: (v) => setState(() => _dayView = v),
+      off: (Icons.view_agenda_outlined, context.tr('agendaView')),
+      on: (Icons.view_day_outlined, context.tr('dayView')),
+    );
+    final actions = <Widget>[
+      viewSwitch,
+      PopupMenuButton<String>(
+        tooltip: context.tr('more'),
+        onSelected: (v) => v == 'export' ? exportCalendar(context) : SearchButton.open(context),
+        itemBuilder: (ctx) => [
+          PopupMenuItem(
+            value: 'search',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.search_rounded),
+              title: Text(ctx.tr('search')),
+            ),
+          ),
+          PopupMenuItem(
+            value: 'export',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.ios_share_rounded),
+              title: Text(ctx.tr('exportCalendar')),
+            ),
+          ),
+        ],
+      ),
+    ];
+    final Widget header = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FitText(title[0].toUpperCase() + title.substring(1), style: tt.titleLarge),
+            ),
+          ),
+          IconButton(
+            tooltip: context.tr('previous'),
+            icon: const Icon(Icons.chevron_left_rounded),
+            onPressed: () => _shift(-1),
+          ),
+          TextButton(onPressed: () => _select(today), child: Text(context.tr('today'))),
+          IconButton(
+            tooltip: context.tr('next'),
+            icon: const Icon(Icons.chevron_right_rounded),
+            onPressed: () => _shift(1),
+          ),
+        ],
+      ),
+    );
+    final Widget grid = GestureDetector(
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v.abs() < 200) return;
+        _shift(v < 0 ? 1 : -1);
+      },
+      onVerticalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v.abs() < 200) return;
+        setState(() => _expanded = v > 0);
+      },
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: _grid(context, byDay, today),
+      ),
+    );
+    final Widget expander = Center(
+      child: IconButton(
+        tooltip: context.tr(_expanded ? 'showWeek' : 'showMonth'),
+        visualDensity: VisualDensity.compact,
+        icon: AnimatedRotation(
+          turns: _expanded ? 0.5 : 0,
+          duration: const Duration(milliseconds: 260),
+          child: const Icon(Icons.keyboard_arrow_down_rounded),
+        ),
+        onPressed: () => setState(() => _expanded = !_expanded),
+      ),
+    );
+
+    if (_dayView) {
+      return Scaffold(
+        appBar: pageBar(context, context.tr('calendar'), icon: Icons.calendar_month_rounded, actions: actions),
+        body: Column(
+          children: [
+            header,
+            grid,
+            expander,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pagePadding, 0, pagePadding, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(formatDayHeader(context, _selected), style: tt.titleSmall),
+              ),
+            ),
+            Expanded(
+              child: DayTimeline(key: ValueKey(_selected), day: _selected, tasks: byDay[_selected] ?? const []),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
-      appBar: pageBar(context, context.tr('calendar'), actions: const [SearchButton()]),
+      appBar: pageBar(context, context.tr('calendar'), icon: Icons.calendar_month_rounded, actions: actions),
       body: CustomScrollView(
         slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FitText(title[0].toUpperCase() + title.substring(1), style: tt.titleLarge),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('previous'),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                    onPressed: () => _shift(-1),
-                  ),
-                  TextButton(onPressed: () => _select(today), child: Text(context.tr('today'))),
-                  IconButton(
-                    tooltip: context.tr('next'),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                    onPressed: () => _shift(1),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: GestureDetector(
-              onHorizontalDragEnd: (d) {
-                final v = d.primaryVelocity ?? 0;
-                if (v.abs() < 200) return;
-                _shift(v < 0 ? 1 : -1);
-              },
-              onVerticalDragEnd: (d) {
-                final v = d.primaryVelocity ?? 0;
-                if (v.abs() < 200) return;
-                setState(() => _expanded = v > 0);
-              },
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: _grid(context, byDay, today),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Center(
-              child: IconButton(
-                tooltip: context.tr(_expanded ? 'showWeek' : 'showMonth'),
-                visualDensity: VisualDensity.compact,
-                icon: AnimatedRotation(
-                  turns: _expanded ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 260),
-                  child: const Icon(Icons.keyboard_arrow_down_rounded),
-                ),
-                onPressed: () => setState(() => _expanded = !_expanded),
-              ),
-            ),
-          ),
+          SliverToBoxAdapter(child: header),
+          SliverToBoxAdapter(child: grid),
+          SliverToBoxAdapter(child: expander),
           if (overdue.isNotEmpty) ...[
             SliverToBoxAdapter(
               child: SectionHeader(context.tr('overdue'), count: overdue.length, color: cs.error),

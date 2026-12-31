@@ -41,6 +41,7 @@ String friendlyError(String lang, Object e) {
       'network-request-failed' => 'authNetwork',
       'user-disabled' => 'authDisabled',
       'operation-not-allowed' => 'authNotEnabled',
+      'requires-recent-login' => 'authRecentLogin',
       'app-not-authorized' || 'invalid-cert-hash' || 'missing-client-identifier' => 'authGoogleSetup',
       'popup-closed-by-user' || 'web-context-canceled' || 'canceled' || 'cancelled-popup-request' => 'authCanceled',
       _ => null,
@@ -339,14 +340,35 @@ class AppCard extends StatelessWidget {
 }
 
 /// Zaglavlje glavnog ekrana: veliki naslov poravnat lijevo.
-AppBar pageBar(BuildContext context, String title, {List<Widget>? actions}) => AppBar(
-  toolbarHeight: 76,
-  title: Text(
-    title,
-    style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface),
-  ),
-  actions: [...?actions, const SizedBox(width: 8)],
-);
+/// Sa [icon] naslov dobija znak u boji kartice, da se zna gdje ste.
+AppBar pageBar(BuildContext context, String title, {List<Widget>? actions, IconData? icon}) {
+  final cs = Theme.of(context).colorScheme;
+  return AppBar(
+    toolbarHeight: 76,
+    title: Row(
+      children: [
+        if (icon != null) ...[
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: BorderRadius.circular(13)),
+            child: Icon(icon, color: cs.primary, size: 22),
+          ),
+          const SizedBox(width: 12),
+        ],
+        Flexible(
+          child: Text(
+            title,
+            overflow: TextOverflow.fade,
+            softWrap: false,
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: cs.onSurface),
+          ),
+        ),
+      ],
+    ),
+    actions: [...?actions, const SizedBox(width: 8)],
+  );
+}
 
 /// Animirani krug napretka s tekstom u sredini.
 class ProgressRing extends StatelessWidget {
@@ -395,6 +417,7 @@ Future<String?> promptText(
   String initial = '',
   String? okLabel,
   TextCapitalization capitalization = TextCapitalization.sentences,
+  bool multiline = false,
 }) {
   final ctrl = TextEditingController(text: initial);
   return showDialog<String>(
@@ -405,8 +428,11 @@ Future<String?> promptText(
         controller: ctrl,
         autofocus: true,
         textCapitalization: capitalization,
+        minLines: 1,
+        maxLines: multiline ? 6 : 1,
+        keyboardType: multiline ? TextInputType.multiline : null,
         decoration: InputDecoration(labelText: label),
-        onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+        onSubmitted: multiline ? null : (v) => Navigator.pop(ctx, v.trim()),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('cancel'))),
@@ -649,4 +675,52 @@ String reminderLabel(BuildContext context, int minutesBefore) {
   if (minutesBefore == 0) return context.tr('reminderAtTime');
   if (minutesBefore % 1440 == 0) return context.tr('reminderDays', {'n': '${minutesBefore ~/ 1440}'});
   return context.tr('reminderBefore', {'time': formatMinutes(context, minutesBefore)});
+}
+
+/// Dvije ikone za izbor prikaza (npr. lista ili ploča), tačno centrirane.
+class IconSwitch extends StatelessWidget {
+  const IconSwitch({super.key, required this.value, required this.onChanged, required this.off, required this.on});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final (IconData, String) off;
+  final (IconData, String) on;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget item(bool v, (IconData, String) spec) {
+      final selected = value == v;
+      return Tooltip(
+        message: spec.$2,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: spec.$2,
+          child: Material(
+            color: selected ? cs.primaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => onChanged(v),
+              child: SizedBox(
+                width: 48,
+                height: 36,
+                child: Center(child: Icon(spec.$1, size: 20, color: selected ? cs.primary : cs.onSurfaceVariant)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [item(false, off), item(true, on)]),
+    );
+  }
 }

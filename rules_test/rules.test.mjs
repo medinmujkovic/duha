@@ -165,6 +165,20 @@ await check('plan dana i šabloni samo za sebe', async () => {
   await assertFails(B.collection('users/a/templates').get());
   await assertFails(B.collection('users/a/templates').add({ name: 'X', tasks: [] }));
 });
+await check('autor ispravlja svoj komentar, drugi ne mogu', async () => {
+  const c = A.doc('spaces/g1/tasks/t1/comments/k1');
+  await assertSucceeds(c.set({ authorId: 'a', authorName: 'Amra', text: 'Prvi', createdAt: ts }));
+  await assertSucceeds(c.update({ text: 'Ispravljen', editedAt: ts }));
+  await assertFails(B.doc('spaces/g1/tasks/t1/comments/k1').update({ text: 'Tuđe', editedAt: ts }));
+  await assertFails(c.update({ authorId: 'b' }));
+  await assertFails(c.update({ text: '' }));
+});
+await check('bodovi u profilu, ali ne i plan (Premium postavlja server)', async () => {
+  await assertSucceeds(A.doc('users/a').set({ score: { points: FV.increment(10), days: { '20261231': FV.increment(1) } } }, { merge: true }));
+  await assertFails(A.doc('users/a').set({ plan: 'premium' }, { merge: true }));
+  await assertFails(as('n').doc('users/n').set({ name: 'Novi', plan: 'premium' }));
+  await assertSucceeds(as('n').doc('users/n').set({ name: 'Novi' }));
+});
 await check('vlasnik ne može napustiti grupu', () =>
   assertFails(A.doc('spaces/g1').update({ memberIds: FV.arrayRemove('a'), 'roles.a': FV.delete(), 'memberNames.a': FV.delete() })));
 await check('član napušta grupu', () =>
@@ -177,6 +191,12 @@ await check('administrator ne može ukloniti vlasnika', async () => {
 await check('samo vlasnik briše grupu', async () => {
   await assertFails(B.doc('spaces/g1').delete());
   await assertSucceeds(A.doc('spaces/g1').delete());
+});
+
+await check('Inbox briše samo njegov vlasnik (brisanje naloga)', async () => {
+  await assertFails(B.doc('spaces/p_a').delete());
+  await assertSucceeds(A.doc('spaces/p_a').delete());
+  await assertSucceeds(A.doc('users/a').delete());
 });
 
 await env.cleanup();

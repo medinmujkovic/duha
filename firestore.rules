@@ -31,7 +31,11 @@ service cloud.firestore {
 
     // ---------- Korisnici ----------
     match /users/{userId} {
-      allow read, write: if signedIn() && me() == userId;
+      // Polje "plan" (Premium) postavlja samo server, nikad korisnik.
+      allow read, delete: if signedIn() && me() == userId;
+      allow create: if signedIn() && me() == userId && !('plan' in request.resource.data);
+      allow update: if signedIn() && me() == userId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan']);
 
       // Vlastiti šabloni projekata.
       match /templates/{templateId} {
@@ -127,9 +131,10 @@ service cloud.firestore {
       allow update: if signedIn()
         && (managerUpdate() || joinSelf() || leaveSelf() || ownName() || counters() || sectionsOnly());
 
+      // Inbox briše samo vlasnik, i to pri brisanju naloga.
       allow delete: if signedIn()
         && resource.data.ownerId == me()
-        && resource.data.type == 'group';
+        && (resource.data.type == 'group' || spaceId == 'p_' + me());
 
       // ---------- Projekti unutar grupe iz ranije verzije ----------
       // Sada su to sekcije; čitaju se jednom pri prelasku, a novi se ne prave.
@@ -198,6 +203,13 @@ service cloud.firestore {
           allow read: if isMember(spaceId);
           allow create: if isMember(spaceId)
             && request.resource.data.authorId == me()
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 5000;
+          // Autor može ispraviti svoj tekst; ostala polja ostaju ista.
+          allow update: if isMember(spaceId)
+            && resource.data.authorId == me()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
             && request.resource.data.text is string
             && request.resource.data.text.size() > 0
             && request.resource.data.text.size() <= 5000;

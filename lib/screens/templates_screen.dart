@@ -81,15 +81,7 @@ class TemplatesScreen extends StatelessWidget {
         ),
     ];
     try {
-      final id = await data.repo.createProject(
-        name: name,
-        emoji: emoji,
-        color: color,
-        uid: data.uid,
-        memberName: data.displayName,
-        sections: sections,
-        tasks: items,
-      );
+      final id = await data.createProject(name: name, emoji: emoji, color: color, sections: sections, tasks: items);
       if (!context.mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ProjectScreen(projectId: id)));
     } catch (e) {

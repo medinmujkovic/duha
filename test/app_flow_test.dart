@@ -1,23 +1,18 @@
 import 'package:duha_app/models/task.dart';
 import 'package:duha_app/services/app_data.dart';
 import 'package:duha_app/ui/check_button.dart';
+import 'package:duha_app/models/habit.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers/harness.dart';
 
-Future<void> settle(WidgetTester t) async {
-  for (var i = 0; i < 6; i++) {
-    await t.pump(const Duration(milliseconds: 120));
-  }
-  await t.pumpAndSettle();
-}
-
 void main() {
   setUpAll(() => initializeDateFormatting());
 
   testWidgets('brzi unos pravi zadatak, kvačica ga završava', (t) async {
+    await tall(t);
     final h = await Harness.create();
     await t.pumpWidget(h.app());
     await settle(t);
@@ -44,6 +39,7 @@ void main() {
   });
 
   testWidgets('zajednički zadatak: moj dio ide u "Čeka druge", pa se zadatak zatvara', (t) async {
+    await tall(t);
     final h = await Harness.create();
     final sid = await h.repo.createProject(name: 'Laboratorij', uid: 'a', memberName: 'Amra Hodžić');
     final code = (await h.db.collection('spaces').doc(sid).get()).data()!['inviteCode'] as String;
@@ -102,6 +98,7 @@ void main() {
   });
 
   testWidgets('navika se pravi i označava', (t) async {
+    await tall(t);
     final h = await Harness.create();
     await t.pumpWidget(h.app());
     await settle(t);
@@ -110,6 +107,8 @@ void main() {
     await t.tap(find.byTooltip('Nova navika'));
     await settle(t);
     await t.enterText(find.byType(TextField).first, 'Čitanje 20 minuta');
+    await t.tap(find.text('Učenje'));
+    await t.ensureVisible(find.text('Sačuvaj'));
     await t.tap(find.text('Sačuvaj'));
     await settle(t);
     expect(find.text('Čitanje 20 minuta'), findsOneWidget);
@@ -117,9 +116,11 @@ void main() {
     await settle(t);
     final habit = (await h.habits('p_a')).single;
     expect(habit.log, hasLength(1));
+    expect(habit.category, HabitCategory.learning);
   });
 
   testWidgets('chat grupe šalje poruku sa spominjanjem', (t) async {
+    await tall(t);
     final h = await Harness.create();
     final sid = await h.repo.createProject(name: 'Tim', uid: 'a', memberName: 'Amra Hodžić');
     final code = (await h.db.collection('spaces').doc(sid).get()).data()!['inviteCode'] as String;

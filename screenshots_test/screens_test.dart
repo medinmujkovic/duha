@@ -2,6 +2,10 @@
 // flutter test --update-goldens screenshots_test/screens_test.dart
 import 'dart:io';
 
+import 'package:duha_app/logic/rewards.dart';
+import 'package:duha_app/screens/rewards_screen.dart';
+import 'package:duha_app/screens/widget_settings_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:duha_app/logic/habit_logic.dart';
 import 'package:duha_app/models/habit.dart';
 import 'package:duha_app/models/project.dart';
@@ -308,17 +312,74 @@ Future<String> seed(Harness h) async {
     for (var i = 1; i <= n; i++)
       if (!skip.contains(i)) HabitLogic.key(today.subtract(Duration(days: i))),
   };
-  for (final (name, emoji, color, log, days) in [
-    ('Čitanje 20 minuta', '📚', 0xFF3949AB, logDays(60, skip: [9, 23, 31]), const [1, 2, 3, 4, 5, 6, 7]),
-    ('Šetnja 8000 koraka', '🏃', 0xFF0E7C66, {...logDays(12), HabitLogic.key(today)}, const [1, 2, 3, 4, 5, 6, 7]),
-    ('Trening', '💪', 0xFFF4511E, logDays(40, skip: [2, 4, 6, 9, 11, 13, 16, 18, 20]), const [1, 3, 5]),
+  for (final (name, emoji, color, log, days, cat) in [
+    (
+      'Čitanje 20 minuta',
+      '📚',
+      0xFF3949AB,
+      logDays(60, skip: [9, 23, 31]),
+      const [1, 2, 3, 4, 5, 6, 7],
+      HabitCategory.learning,
+    ),
+    (
+      'Šetnja 8000 koraka',
+      '🏃',
+      0xFF0E7C66,
+      {...logDays(12), HabitLogic.key(today)},
+      const [1, 2, 3, 4, 5, 6, 7],
+      HabitCategory.health,
+    ),
+    (
+      'Trening',
+      '💪',
+      0xFFF4511E,
+      logDays(40, skip: [2, 4, 6, 9, 11, 13, 16, 18, 20]),
+      const [1, 3, 5],
+      HabitCategory.fitness,
+    ),
   ]) {
     await h.db.collection('spaces').doc('p_a').collection('habits').add({
-      ...Habit(id: '', projectId: 'p_a', name: name, emoji: emoji, colorValue: color, days: days).toMap(),
+      ...Habit(
+        id: '',
+        projectId: 'p_a',
+        name: name,
+        emoji: emoji,
+        colorValue: color,
+        days: days,
+        category: cat,
+      ).toMap(),
       'log': {for (final k in log) k: true},
       'createdAt': today.subtract(const Duration(days: 90)),
     });
   }
+  // Komentari na zajedničkom zadatku (jedan ispravljen).
+  for (final (i, who, name, text) in [
+    (0, 'b', 'Belma Kovač', 'Poslala sam svoj dio, provjerite tabelu 3.'),
+    (1, 'a', 'Amra Hodžić', 'Hvala! Dodala sam grafikon za PT rezultate.'),
+  ]) {
+    await h.db.collection('spaces').doc(sid).collection('tasks').doc('s1').collection('comments').add({
+      'authorId': who,
+      'authorName': name,
+      'text': text,
+      'createdAt': today.add(Duration(hours: 8 + i)),
+      if (i == 1) 'editedAt': today.add(const Duration(hours: 10)),
+    });
+  }
+
+  // Nagrade: bodovi i zadnjih nekoliko sedmica rada.
+  await h.db.collection('users').doc('a').set({
+    'score': {
+      'points': 640,
+      'done': 57,
+      'early': 4,
+      'focus': 320,
+      'days': {
+        for (var i = 1; i <= 60; i++)
+          if (i % 7 != 3) Rewards.dayKey(today.subtract(Duration(days: i))): 2 + (i * 5) % 6,
+        Rewards.dayKey(today): 3,
+      },
+    },
+  }, SetOptions(merge: true));
   await r.saveGoal(
     Goal(
       id: '',
@@ -556,7 +617,7 @@ void main() {
   );
   testWidgets(
     'n plan',
-    (t) => shot(t, 'n_plan', size: const Size(390, 844), then: (t) async => t.tap(find.text('Isplaniraj'))),
+    (t) => shot(t, 'n_plan', size: const Size(390, 844), then: (t) async => t.tap(find.text('Isplanirajte dan'))),
   );
   testWidgets(
     'n chat',
@@ -653,6 +714,63 @@ void main() {
   testWidgets(
     'v emoji',
     (t) => shot(t, 'v5_emoji', tab: 'Projekti', then: (t) async => t.tap(find.text('Novi projekat').first)),
+  );
+  // v6
+  testWidgets('v6 danas', (t) => shot(t, 'v6_danas', size: const Size(390, 1300)));
+  testWidgets('v6 danas tamno', (t) => shot(t, 'v6_danas_tamno', size: const Size(390, 1300), theme: ThemeMode.dark));
+  testWidgets(
+    'v6 uredi danas',
+    (t) => shot(t, 'v6_uredi_danas', then: (t) async => t.tap(find.byTooltip('Uredi ekran Danas'))),
+  );
+  testWidgets(
+    'v6 brzi unos',
+    (t) => shot(
+      t,
+      'v6_brzi_unos',
+      keyboard: 300,
+      then: (t) async {
+        await t.tap(find.text('Šta treba uraditi?'));
+        await settle(t);
+        await t.enterText(find.byType(TextField).first, 'Pripremiti izvještaj sutra 9h #lab !visok');
+      },
+    ),
+  );
+  testWidgets(
+    'v6 raspored',
+    (t) => shot(
+      t,
+      'v6_raspored',
+      size: const Size(390, 1300),
+      home: (_) => TaskDetailScreen(projectId: seededPersonal, taskId: 'audit'),
+      then: (t) async => t.tap(find.text('Raspored').first),
+    ),
+  );
+  testWidgets(
+    'v6 kalendar dan',
+    (t) => shot(t, 'v6_kalendar_dan', tab: 'Kalendar', then: (t) async => t.tap(find.byTooltip('Dan po satima'))),
+  );
+  testWidgets(
+    'v6 uspjesi',
+    (t) => shot(t, 'v6_uspjesi', size: const Size(390, 1500), home: (_) => const RewardsScreen()),
+  );
+  testWidgets(
+    'v6 postavke',
+    (t) => shot(t, 'v6_postavke', size: const Size(390, 2400), home: (_) => const SettingsScreen()),
+  );
+  testWidgets(
+    'v6 widget',
+    (t) => shot(t, 'v6_widget', size: const Size(390, 1300), home: (_) => const WidgetSettingsScreen()),
+  );
+  testWidgets('v6 navike', (t) => shot(t, 'v6_navike', tab: 'Navike'));
+  testWidgets('v6 projekti', (t) => shot(t, 'v6_projekti', tab: 'Projekti'));
+  testWidgets(
+    'v6 detalj',
+    (t) => shot(
+      t,
+      'v6_detalj',
+      size: const Size(390, 1500),
+      home: (sid) => TaskDetailScreen(projectId: sid, taskId: 's1'),
+    ),
   );
   testWidgets('danas', (t) => shot(t, '01_danas'));
   testWidgets('danas tamno', (t) => shot(t, '02_danas_tamno', theme: ThemeMode.dark));

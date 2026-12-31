@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../ui/confetti.dart';
+import '../logic/rewards.dart';
 import '../models/activity.dart';
 import '../models/project.dart';
 import '../services/app_data.dart';
@@ -13,6 +15,7 @@ import '../services/home_widget_sync.dart';
 import '../services/notification_service.dart';
 import '../services/settings_controller.dart';
 import '../ui/helpers.dart';
+import '../ui/tab_identity.dart';
 import '../ui/palette.dart';
 import '../ui/quick_add.dart';
 import 'calendar_screen.dart';
@@ -23,6 +26,7 @@ import 'search_screen.dart';
 import 'settings_screen.dart';
 import 'project_screen.dart';
 import 'task_detail_screen.dart';
+import 'widget_settings_screen.dart';
 import 'task_editor_screen.dart';
 import 'today_screen.dart';
 
@@ -34,20 +38,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _Dest {
-  const _Dest(this.key, this.icon, this.selected);
-  final String key;
-  final IconData icon;
-  final IconData selected;
-}
-
-const _dests = [
-  _Dest('today', Icons.wb_sunny_outlined, Icons.wb_sunny_rounded),
-  _Dest('calendar', Icons.calendar_month_outlined, Icons.calendar_month_rounded),
-  _Dest('habits', Icons.local_fire_department_outlined, Icons.local_fire_department_rounded),
-  _Dest('projects', Icons.folder_open_outlined, Icons.folder_rounded),
-  _Dest('goals', Icons.flag_outlined, Icons.flag_rounded),
-];
+final _dests = TabIdentity.all;
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
@@ -62,6 +53,7 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     _data = context.read<AppData>();
     _settings = context.read<SettingsController>();
+    _index = _settings.startTab;
     _data.addListener(_scheduleSync);
     _settings.addListener(_scheduleSync);
     _eventSub = _data.events.listen(_onEvent);
@@ -79,7 +71,31 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  Score? _lastScore;
+
+  /// Novi nivo ili ispunjen dnevni cilj: kratko slavlje.
+  void _checkRewards() {
+    if (!_data.loaded || !mounted) return;
+    final s = _data.score;
+    final prev = _lastScore;
+    _lastScore = s;
+    if (prev == null) return;
+    final now = DateTime.now();
+    final goal = _settings.dailyGoal;
+    String? text;
+    if (s.level > prev.level) {
+      text = context.tr('levelUp', {'level': '${s.level}', 'title': context.tr(Rewards.titleKey(s.level))});
+    } else if (prev.today(now) < goal && s.today(now) >= goal) {
+      text = context.tr('goalReached', {'n': '${Rewards.goalStreak(s.days, goal, now)}'});
+    }
+    if (text == null) return;
+    celebrate(context);
+    showSnack(context, text);
+  }
+
   void _scheduleSync() {
+    _checkRewards();
+    _pushWidget();
     _syncTimer?.cancel();
     _syncTimer = Timer(const Duration(seconds: 2), _syncReminders);
   }
@@ -95,6 +111,8 @@ class _HomeShellState extends State<HomeShell> {
     if (uri == null || !mounted) return;
     setState(() => _index = 0);
     switch (uri.host) {
+      case 'widget':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WidgetSettingsScreen()));
       case 'add':
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) showQuickAdd(context);
@@ -112,9 +130,27 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  bool _widgetQueued = false;
+
+  /// Widget se osvježava odmah (jednom po okviru), podsjetnici malo kasnije.
+  void _pushWidget() {
+    if (_widgetQueued) return;
+    _widgetQueued = true;
+    scheduleMicrotask(() {
+      _widgetQueued = false;
+      if (!mounted) return;
+      HomeWidgetSync.push(
+        _data,
+        _settings.lang,
+        source: _settings.widgetSource,
+        style: _settings.widgetStyle,
+        rows: _settings.widgetRows,
+      );
+    });
+  }
+
   void _syncReminders() {
     if (!mounted) return;
-    HomeWidgetSync.push(_data, _settings.lang);
     if (!NotificationService.instance.ready) return;
     final lang = _settings.lang;
     NotificationService.instance.sync(
@@ -179,7 +215,10 @@ class _HomeShellState extends State<HomeShell> {
     final rail = width >= 640;
     final extended = width >= 1100;
     const pages = [TodayScreen(), CalendarScreen(), HabitsScreen(), ProjectsScreen(), GoalsScreen()];
-    final body = _PageSwitcher(index: _index, children: pages);
+    final body = _PageSwitcher(
+      index: _index,
+      children: [for (var i = 0; i < pages.length; i++) TabTheme(tab: _dests[i], child: pages[i])],
+    );
     final (addLabel, onAdd) = _addAction(context);
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
@@ -246,7 +285,7 @@ class _HomeShellState extends State<HomeShell> {
                         for (final d in _dests)
                           NavigationRailDestination(
                             icon: Icon(d.icon),
-                            selectedIcon: Icon(d.selected),
+                            selectedIcon: Icon(d.selected, color: d.colorIn(context)),
                             label: Text(context.tr(d.key)),
                           ),
                       ],
@@ -401,9 +440,10 @@ class _Dock extends StatelessWidget {
                             top: 2,
                             width: 52,
                             height: 30,
-                            child: DecoratedBox(
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 320),
                               decoration: BoxDecoration(
-                                color: cs.primaryContainer,
+                                color: _dests[index].colorIn(context).withValues(alpha: dark ? 0.28 : 0.16),
                                 borderRadius: BorderRadius.circular(15),
                               ),
                             ),
@@ -468,7 +508,7 @@ class _Dock extends StatelessWidget {
 class _DockItem extends StatelessWidget {
   const _DockItem({required this.dest, required this.selected, required this.onTap});
 
-  final _Dest dest;
+  final TabIdentity dest;
   final bool selected;
   final VoidCallback onTap;
 
@@ -476,7 +516,7 @@ class _DockItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final label = context.tr(dest.key);
-    final color = selected ? cs.primary : cs.onSurfaceVariant;
+    final color = selected ? dest.colorIn(context) : cs.onSurfaceVariant;
     return Semantics(
       selected: selected,
       button: true,

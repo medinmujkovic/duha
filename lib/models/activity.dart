@@ -6,6 +6,7 @@ class Comment {
   final String authorName;
   final String text;
   final DateTime? createdAt;
+  final bool edited;
 
   const Comment({
     required this.id,
@@ -13,6 +14,7 @@ class Comment {
     required this.authorName,
     required this.text,
     this.createdAt,
+    this.edited = false,
   });
 
   factory Comment.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -24,6 +26,7 @@ class Comment {
       authorName: (d['authorName'] ?? '').toString(),
       text: (d['text'] ?? '').toString(),
       createdAt: c is Timestamp ? c.toDate() : null,
+      edited: d['editedAt'] != null,
     );
   }
 }
